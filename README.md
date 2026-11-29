@@ -28,7 +28,7 @@
 - Exercise: [PDF](/src/T02_ml_basics/S2/classification_student.pdf)
 - Solution: [PDF](/src/T02_ml_basics/S2/classification_solution.pdf)
 - Resources: [Notebook](https://molab.marimo.io/notebooks/nb_hyZS5VFhbSZpqandss5VCw)
-- Lecture: TBA
+- Lecture: [PDF](./lectures/T02_ml_basics/S2.pdf)
 
 # Feedforward Networks Basics
 
@@ -37,7 +37,7 @@
 - Exercise: [PDF](/src/T03_ffn_basics/S1/xor_student.pdf)
 - Solution: [PDF](/src/T03_ffn_basics/S1/xor_solution.pdf)
 - Resources: [Notebook](https://molab.marimo.io/notebooks/nb_hEg9uoAragUj3Zj5C6ucTJ)
-- Lecture: TBA
+- Lecture: [PDF](./lectures/T03_ffn_basics/S1.pdf)
 
 ### Gradient Descent
 
