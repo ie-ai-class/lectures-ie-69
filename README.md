@@ -54,6 +54,8 @@
 
 ### Backpropagation
 
+- Exercise: [PDF](/src/T03_ffn_basics/S4/backpropagation_student.pdf)
+- Solution: [PDF](/src/T03_ffn_basics/S4/backpropagation_solution.pdf)
 - Resources:
   - [Notebook 1](https://molab.marimo.io/notebooks/nb_KcnAygQZJbrRzcCgHqeAcV)
   - [Notebook 2](https://molab.marimo.io/notebooks/nb_n1sccNnQtQodfGo7hbbh33)

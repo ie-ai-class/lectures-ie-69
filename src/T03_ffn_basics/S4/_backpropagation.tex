@@ -8,6 +8,25 @@
 \makeatother
 \usepackage{lecturenotes}
 
+% ── Local TikZ styles (shared by all figures in this file) ────────────────────
+\tikzset{
+  >=Stealth,
+  neuron/.style={circle, draw=mainblue, fill=boxbg,
+      minimum size=1.1cm, thick, font=\small},
+  preact/.style={circle, draw=mainblue, fill=white,
+      minimum size=1.1cm, thick, font=\small},
+  input/.style={circle, draw=gray!60, fill=gray!15,
+      minimum size=1.1cm, thick, font=\small},
+  lossnode/.style={circle, draw=red!70!black, fill=warnbg,
+      minimum size=1.1cm, thick, font=\small},
+  param/.style={rectangle, rounded corners=3pt, draw=orange!80!black,
+      fill=notebg, thick, minimum size=0.75cm, font=\small},
+  unitbox/.style={draw=gray!60, dashed, rounded corners=6pt},
+  back/.style={->, thick, red!70!black, dashed},
+  linklabel/.style={font=\small, red!70!black},
+  deltalabel/.style={font=\small, red!70!black},
+}
+
 % ── Document ──────────────────────────────────────────────────────────────────
 \begin{document}
 
@@ -38,8 +57,15 @@ and a loss $J = 0.132$ for the input $(x_1, x_2) = (0, 1)$.
 
 \textbf{Now we need $\partial J / \partial w$ for every weight in the
   network.}
-The difficulty is that the loss depends on a weight only \emph{indirectly}:
-$w \to z \to h \to \cdots \to \yhat \to J$.
+The difficulty is that the loss depends on a weight only \emph{indirectly}, for example:
+
+\[
+  w^{(1)}_{12} \;\to\; z^{(1)}_1 \;\to\; h_1 \;\to\; z^{(2)}
+  \;\to\; \yhat \;\to\; J.
+\]
+
+
+
 Each arrow is a function, and we need to differentiate through all of them.
 The tool that makes this systematic is the \textbf{chain rule}.
 
@@ -93,16 +119,7 @@ The network has the following (current) parameters:
 
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[
-      neuron/.style={circle, draw=mainblue, fill=boxbg,
-          minimum size=1.1cm, thick, font=\small},
-      preact/.style={circle, draw=mainblue, fill=white,
-          minimum size=1.1cm, thick, font=\small},
-      input/.style={circle, draw=gray!60, fill=gray!15,
-          minimum size=1.1cm, thick, font=\small},
-      unitbox/.style={draw=gray!60, dashed, rounded corners=6pt},
-      >=Stealth, node distance=0pt
-    ]
+  \begin{tikzpicture}[node distance=0pt]
     % ── Nodes ──────────────────────────────────────────────────────────────────
     \node[input]   (x1) at (0,    1.4) {$x_1$};
     \node[input]   (x2) at (0,   -1.4) {$x_2$};
@@ -203,20 +220,36 @@ The network has the following (current) parameters:
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Backward Pass: Output Layer}
 
+We need to know how the loss $J$ changes when we
+nudge each parameter.  We start with the output neuron, which has three
+parameters: $w^{(2)}_1$, $w^{(2)}_2$ and $b^{(2)}$. The chain
+rule therefore gives the three gradients we are after:
+
+\begin{align*}
+  \pd{J}{w^{(2)}_1} & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot \pd{z^{(2)}}{w^{(2)}_1} \\[0.4em]
+  \pd{J}{w^{(2)}_2} & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot \pd{z^{(2)}}{w^{(2)}_2} \\[0.4em]
+  \pd{J}{b^{(2)}}   & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot \pd{z^{(2)}}{b^{(2)}}
+\end{align*}
+
+We work right to left through the computation graph:
+
+\begin{align*}
+  w^{(2)}_1 \;\xleftarrow{\partial z^{(2)}/\partial w^{(2)}_1}\;
+   & z^{(2)} \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
+  \yhat \;\xleftarrow{\partial J/\partial \yhat}\; J          \\[0.4em]
+  w^{(2)}_2 \;\xleftarrow{\partial z^{(2)}/\partial w^{(2)}_2}\;
+   & z^{(2)} \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
+  \yhat \;\xleftarrow{\partial J/\partial \yhat}\; J          \\[0.4em]
+  b^{(2)} \;\xleftarrow{\partial z^{(2)}/\partial b^{(2)}}\;
+   & z^{(2)} \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
+  \yhat \;\xleftarrow{\partial J/\partial \yhat}\; J
+\end{align*}
+
+
+
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[
-      neuron/.style={circle, draw=mainblue, fill=boxbg,
-          minimum size=1.1cm, thick, font=\small},
-      preact/.style={circle, draw=mainblue, fill=white,
-          minimum size=1.1cm, thick, font=\small},
-      input/.style={circle, draw=gray!60, fill=gray!15,
-          minimum size=1.1cm, thick, font=\small},
-      param/.style={rectangle, rounded corners=3pt, draw=orange!80!black,
-          fill=notebg, thick, minimum size=0.75cm, font=\small},
-      unitbox/.style={draw=gray!60, dashed, rounded corners=6pt},
-      >=Stealth, node distance=0pt
-    ]
+  \begin{tikzpicture}[node distance=0pt, x=1.35cm, y=1.25cm]
     % ── Nodes ──────────────────────────────────────────────────────────────────
     \node[preact]  (zo) at (9.2,  0)   {$z^{(2)}$};
     \node[neuron]  (yh) at (11.2, 0)   {$\yhat$};
@@ -228,29 +261,32 @@ The network has the following (current) parameters:
     \draw[unitbox] (8.45, -0.75) rectangle (11.95, 0.75);
 
     % ── Incoming arrows from the hidden layer (h nodes omitted) ────────────────
-    \draw[->, thick] (5.6,  1.4) -- (zo);
-    \draw[->, thick] (5.6, -1.4) -- (zo);
+    \draw[->, thick] (5.0,  1.2) -- (zo);
+    \draw[->, thick] (5.0, -1.2) -- (zo);
 
     % ── Parameters of the output neuron, linked to z by dotted lines ──────────
-    \node[param] (w1) at (6.9,  2.3) {$w^{(2)}_1$};
-    \node[param] (w2) at (6.9, -2.3) {$w^{(2)}_2$};
-    \node[param] (b2) at (9.2,  2.3) {$b^{(2)}$};
-    \draw[dotted, very thick, orange!80!black] (w1) -- (zo);
-    \draw[dotted, very thick, orange!80!black] (w2) -- (zo);
-    \draw[dotted, very thick, orange!80!black] (b2) -- (zo);
+    \node[param] (w1) at (5.9,  2.6) {$w^{(2)}_1$};
+    \node[param] (w2) at (5.9, -2.6) {$w^{(2)}_2$};
+    \node[param] (b2) at (9.2,  2.7) {$b^{(2)}$};
+    \draw[dotted, very thick, orange!80!black] (w1) --
+    node[font=\small, red!70!black, above right, pos=0.45] {$\pd{z^{(2)}}{w^{(2)}_1}$} (zo);
+    \draw[dotted, very thick, orange!80!black] (w2) --
+    node[font=\small, red!70!black, below right, pos=0.45] {$\pd{z^{(2)}}{w^{(2)}_2}$} (zo);
+    \draw[dotted, very thick, orange!80!black] (b2) --
+    node[font=\small, red!70!black, right, pos=0.5, xshift=2pt] {$\pd{z^{(2)}}{b^{(2)}}$} (zo);
 
     % ── Forward arrows ─────────────────────────────────────────────────────────
     \draw[->, thick, mainblue] (zo) -- node[above, font=\small] {$\sigmoid$} (yh);
     \draw[->, thick, red!70!black] (yh) -- (J);
     \draw[->, thick, red!70!black] (y)  -- (J);
-    \node[font=\scriptsize, red!70!black] at (13.6, 0.95) {$J = (y - \yhat)^2$};
+    \node[font=\small, red!70!black] at (13.6, 0.95) {$J = (y - \yhat)^2$};
     \node[font=\scriptsize, gray!80!black, left=0.1cm of y] {target};
 
     % ── Backward (chain-rule) arrows ───────────────────────────────────────────
     \draw[->, thick, red!70!black, dashed] (J.south west) to[bend left=35]
-    node[below, font=\scriptsize] {$\pd{J}{\yhat}$} (yh.south east);
+    node[below, font=\small] {$\pd{J}{\yhat}$} (yh.south east);
     \draw[->, thick, red!70!black, dashed] (yh.south west) to[bend left=35]
-    node[below, font=\scriptsize] {$\pd{\yhat}{z^{(2)}}$} (zo.south east);
+    node[below, font=\small] {$\pd{\yhat}{z^{(2)}}$} (zo.south east);
   \end{tikzpicture}
   \caption{Zooming in on the output neuron.  The dotted lines show that
     $w^{(2)}_1$, $w^{(2)}_2$ and $b^{(2)}$ affect the loss only through
@@ -259,24 +295,6 @@ The network has the following (current) parameters:
   \label{fig:output-chain}
 \end{figure}
 
-
-We work right to left through the computation graph:
-
-\begin{align*}
-  J \;\xleftarrow{\partial J/\partial \yhat}\;
-  \yhat \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
-  z^{(2)} & \;\xleftarrow{\partial z^{(2)}/\partial w^{(2)}_j}\;
-  w^{(2)}_j \qquad (j = 1, 2)                                    \\[0.4em]
-  J \;\xleftarrow{\partial J/\partial \yhat}\;
-  \yhat \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
-  z^{(2)} & \;\xleftarrow{\partial z^{(2)}/\partial b^{(2)}}\;
-  b^{(2)}
-\end{align*}
-
-The output neuron has three parameters: two weights $w^{(2)}_1, w^{(2)}_2$
-and one bias $b^{(2)}$.  All three reach $J$ through $z^{(2)}$
-(see Figure~\ref{fig:output-chain}), so their chains share the first two
-links and differ only in the last.
 
 % ──────────────────────────────────────────────────────────────────────────────
 \begin{stepbox}{Step 1 \quad Gradient of the loss with respect to $\yhat$}
@@ -328,14 +346,7 @@ links and differ only in the last.
 % ──────────────────────────────────────────────────────────────────────────────
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[
-      preact/.style={circle, draw=mainblue, fill=white,
-          minimum size=1.1cm, thick, font=\small},
-      param/.style={rectangle, rounded corners=3pt, draw=orange!80!black,
-          fill=notebg, thick, minimum size=0.75cm, font=\small},
-      linklabel/.style={font=\small, orange!60!black},
-      >=Stealth
-    ]
+  \begin{tikzpicture}
     % ── Output pre-activation ──────────────────────────────────────────────────
     \node[preact] (zo) at (6, 0) {$z^{(2)}$};
 
@@ -407,64 +418,61 @@ links and differ only in the last.
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Backward Pass: Hidden Layer}
 
+The output layer is done, but the hidden layer has parameters of its own to
+update: four weights $w^{(1)}_{11}, w^{(1)}_{12}, w^{(1)}_{21}, w^{(1)}_{22}$
+and two biases $b^{(1)}_1, b^{(1)}_2$.  These sit further from $J$: each one
+reaches the loss through $z^{(1)}_i$, then $h_i$, then $z^{(2)}$ and $\yhat$
+(see Figure~\ref{fig:hidden-signal}).  The chain rule therefore gives longer
+chains, one link per step:
+
+\begin{align*}
+  \pd{J}{w^{(1)}_{ij}} & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
+  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{w^{(1)}_{ij}} \\[0.4em]
+  \pd{J}{b^{(1)}_i}    & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
+  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{b^{(1)}_i}
+\end{align*}
+with $i, j \in \{1, 2\}$.  The first two factors are the same ones we
+computed for the output layer, so we can reuse them.
+
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[
-      neuron/.style={circle, draw=mainblue, fill=boxbg,
-          minimum size=1.1cm, thick, font=\small},
-      preact/.style={circle, draw=mainblue, fill=white,
-          minimum size=1.1cm, thick, font=\small},
-      linklabel/.style={font=\small, orange!60!black},
-      deltalabel/.style={font=\small, red!70!black},
-      >=Stealth
-    ]
+  \begin{tikzpicture}
     % ── Nodes ──────────────────────────────────────────────────────────────────
-    \node[preact] (z1) at (2.4,  1.7) {$z^{(1)}_1$};
-    \node[neuron] (h1) at (5.6,  1.7) {$h_1$};
-    \node[preact] (z2) at (2.4, -1.7) {$z^{(1)}_2$};
-    \node[neuron] (h2) at (5.6, -1.7) {$h_2$};
-    \node[preact] (zo) at (10.0, 0)   {$z^{(2)}$};
+    \node[input]    (x1) at (0,    1.4) {$x_1$};
+    \node[input]    (x2) at (0,   -1.4) {$x_2$};
+    \node[preact]   (z1) at (3.6,  1.4) {$z^{(1)}_1$};
+    \node[neuron]   (h1) at (5.6,  1.4) {$h_1$};
+    \node[preact]   (z2) at (3.6, -1.4) {$z^{(1)}_2$};
+    \node[neuron]   (h2) at (5.6, -1.4) {$h_2$};
+    \node[preact]   (zo) at (9.2,  0)   {$z^{(2)}$};
+    \node[neuron]   (yh) at (11.2, 0)   {$\yhat$};
+    \node[lossnode] (J)  at (13.6, 0)   {$J$};
 
-    % ── Input stubs into the hidden pre-activations (no x nodes) ───────────────
-    \draw[->, thick] (0.6,  2.3) -- (z1);
-    \draw[->, thick] (0.6,  1.1) -- (z1);
-    \draw[->, thick] (0.6, -1.1) -- (z2);
-    \draw[->, thick] (0.6, -2.3) -- (z2);
+    % ── Forward connections (faded) ────────────────────────────────────────────
+    \foreach \a/\b in {x1/z1, x1/z2, x2/z1, x2/z2, z1/h1, z2/h2,
+        h1/zo, h2/zo, zo/yh, yh/J}
+    \draw[->, gray!50] (\a) -- (\b);
 
-    % ── Activation arrows z → h: σ outside, local derivative inside ────────────
-    \draw[->, thick, mainblue] (z1) --
-    node[above, font=\small] {$\sigmoid$}
-    node[linklabel, below] {$\pd{h_1}{z^{(1)}_1}$} (h1);
-    \draw[->, thick, mainblue] (z2) --
-    node[below, font=\small] {$\sigmoid$}
-    node[linklabel, above] {$\pd{h_2}{z^{(1)}_2}$} (h2);
+    % ── Hidden-layer parameter notation (as in Figure 1) ───────────────────────
+    \path (x1) -- node[above, font=\scriptsize, pos=0.5] {$w^{(1)}_{11}$} (z1);
+    \path (x1) -- node[sloped, above, font=\scriptsize, pos=0.28] {$w^{(1)}_{21}$} (z2);
+    \path (x2) -- node[sloped, below, font=\scriptsize, pos=0.28] {$w^{(1)}_{12}$} (z1);
+    \path (x2) -- node[below, font=\scriptsize, pos=0.5] {$w^{(1)}_{22}$} (z2);
+    \node[font=\scriptsize, gray!80!black, above left=0pt of z1] {$+\,b^{(1)}_1$};
+    \node[font=\scriptsize, gray!80!black, below left=0pt of z2] {$+\,b^{(1)}_2$};
 
-    % ── Hidden → output: local derivative outside, weight inside ───────────────
-    \draw[->, thick] (h1) --
-    node[linklabel, above right, pos=0.45] {$\pd{z^{(2)}}{h_1}$}
-    node[below left, font=\small, pos=0.5] {$w^{(2)}_1$} (zo);
-    \draw[->, thick] (h2) --
-    node[linklabel, below right, pos=0.45] {$\pd{z^{(2)}}{h_2}$}
-    node[above left, font=\small, pos=0.5] {$w^{(2)}_2$} (zo);
-
-    % ── Error signal arriving from the right (Steps 1–2) ───────────────────────
-    \draw[->, thick, red!70!black, dashed] (13.4, 0) --
-    node[above, font=\small] {$\delta^{(2)} = \pd{J}{z^{(2)}}$}
-    node[below, font=\scriptsize, gray!80!black, yshift=-2pt]
-      {from $\yhat$ and $J$} (zo);
-
-    % ── Destinations: hidden error signals ─────────────────────────────────────
-    \node[deltalabel, above=0.15cm of z1]
-    {$\delta^{(1)}_1 = \pd{J}{z^{(1)}_1}$};
-    \node[deltalabel, below=0.15cm of z2]
-    {$\delta^{(1)}_2 = \pd{J}{z^{(1)}_2}$};
+    % ── Backward (chain-rule) arrows ───────────────────────────────────────────
+    \draw[back] (J)  to[bend right=40] node[above, font=\scriptsize] {$\pd{J}{\yhat}$} (yh);
+    \draw[back] (yh) to[bend right=40] node[above, font=\scriptsize] {$\pd{\yhat}{z^{(2)}}$} (zo);
+    \draw[back] (zo) to[bend right=25] node[above right, font=\scriptsize] {$\pd{z^{(2)}}{h_1}$} (h1);
+    \draw[back] (zo) to[bend left=25]  node[below right, font=\scriptsize] {$\pd{z^{(2)}}{h_2}$} (h2);
+    \draw[back] (h1) to[bend right=45] node[above, font=\scriptsize] {$\pd{h_1}{z^{(1)}_1}$} (z1);
+    \draw[back] (h2) to[bend left=45]  node[below, font=\scriptsize] {$\pd{h_2}{z^{(1)}_2}$} (z2);
   \end{tikzpicture}
-  \caption{The error signal $\delta^{(2)}$ flows backwards through each
-    hidden unit.  Multiplying the labels along a path gives
-    $\delta^{(1)}_i = \delta^{(2)} \cdot \frac{\partial z^{(2)}}{\partial h_i}
-      \cdot \frac{\partial h_i}{\partial z^{(1)}_i}$.}
-  \label{fig:hidden-chain}
+  \caption{Backpropagation through the hidden layer.}
+  \label{fig:hidden-signal}
 \end{figure}
+
 
 To update $\bW^{(1)}$ and $\bb^{(1)}$ we need
 $\partial J / \partial w^{(1)}_{ij}$ and $\partial J / \partial b^{(1)}_i$.
@@ -490,6 +498,63 @@ the last.
 
 We already know $\delta^{(2)} = \partial J / \partial z^{(2)} = -0.168$.
 The chain rule gives the error signal at hidden unit $i$:
+
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}
+    % ── Nodes ──────────────────────────────────────────────────────────────────
+    \node[preact] (z1) at (2.4,  2.6) {$z^{(1)}_1$};
+    \node[neuron] (h1) at (5.6,  2.6) {$h_1$};
+    \node[preact] (z2) at (2.4, -2.6) {$z^{(1)}_2$};
+    \node[neuron] (h2) at (5.6, -2.6) {$h_2$};
+    \node[preact] (zo) at (10.0, 0)   {$z^{(2)}$};
+
+    % ── Input stubs into the hidden pre-activations (no x nodes) ───────────────
+    \draw[->, thick] (0.6,  3.2) -- (z1);
+    \draw[->, thick] (0.6,  2.0) -- (z1);
+    \draw[->, thick] (0.6, -2.0) -- (z2);
+    \draw[->, thick] (0.6, -3.2) -- (z2);
+
+    % ── Forward arrows: σ on z → h, weight on h → z^{(2)} ──────────────────────
+    \draw[->, thick, mainblue] (z1) --
+    node[above, font=\small] {$\sigmoid$} (h1);
+    \draw[->, thick, mainblue] (z2) --
+    node[below, font=\small] {$\sigmoid$} (h2);
+    \draw[->, thick] (h1) --
+    node[below left, font=\small, pos=0.5] {$w^{(2)}_1$} (zo);
+    \draw[->, thick] (h2) --
+    node[above left, font=\small, pos=0.5] {$w^{(2)}_2$} (zo);
+
+    % ── Backward (chain-rule) arrows with local derivatives ────────────────────
+    \draw[back] (zo) to[bend right=25]
+    node[linklabel, above right] {$\pd{z^{(2)}}{h_1}$} (h1);
+    \draw[back] (zo) to[bend left=25]
+    node[linklabel, below right] {$\pd{z^{(2)}}{h_2}$} (h2);
+    \draw[back] (h1) to[bend left=40]
+    node[linklabel, below] {$\pd{h_1}{z^{(1)}_1}$} (z1);
+    \draw[back] (h2) to[bend right=40]
+    node[linklabel, above] {$\pd{h_2}{z^{(1)}_2}$} (z2);
+
+    % ── Error signal arriving from the right (Steps 1–2) ───────────────────────
+    \draw[->, thick, red!70!black, dashed] (13.4, 0) --
+    node[above, font=\small] {$\delta^{(2)} = \pd{J}{z^{(2)}}$}
+    node[below, font=\scriptsize, gray!80!black, yshift=-2pt]
+      {from $\yhat$ and $J$} (zo);
+
+    % ── Destinations: hidden error signals ─────────────────────────────────────
+    \node[deltalabel, above=0.15cm of z1]
+    {$\delta^{(1)}_1 = \pd{J}{z^{(1)}_1}$};
+    \node[deltalabel, below=0.15cm of z2]
+    {$\delta^{(1)}_2 = \pd{J}{z^{(1)}_2}$};
+  \end{tikzpicture}
+  \caption{The error signal $\delta^{(2)}$ flows backwards through each
+    hidden unit.  Multiplying the labels along a path gives
+    $\delta^{(1)}_i = \delta^{(2)} \cdot \frac{\partial z^{(2)}}{\partial h_i}
+      \cdot \frac{\partial h_i}{\partial z^{(1)}_i}$.}
+  \label{fig:hidden-chain}
+\end{figure}
+
 
 % ──────────────────────────────────────────────────────────────────────────────
 \begin{patternbox}
@@ -522,14 +587,7 @@ The chain rule gives the error signal at hidden unit $i$:
 
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[
-      preact/.style={circle, draw=mainblue, fill=white,
-          minimum size=1.1cm, thick, font=\small},
-      param/.style={rectangle, rounded corners=3pt, draw=orange!80!black,
-          fill=notebg, thick, minimum size=0.75cm, font=\small},
-      linklabel/.style={font=\small, orange!60!black},
-      >=Stealth
-    ]
+  \begin{tikzpicture}
     % ════ Hidden unit 1 ═══════════════════════════════════════════════════════
     \begin{scope}
       \node[preact] (z1) at (6, 0) {$z^{(1)}_1$};
@@ -577,10 +635,7 @@ The chain rule gives the error signal at hidden unit $i$:
         {from Figure~\ref{fig:hidden-chain}} (z2);
     \end{scope}
   \end{tikzpicture}
-  \caption{Zooming in on the hidden pre-activations.  The hidden layer has
-    four weights and two biases, each linked to one $z^{(1)}_i$.  As in the
-    output layer, each parameter's gradient is $\delta^{(1)}_i$ times the
-    label on its link.}
+  \caption{Zooming in on the hidden pre-activations.}
   \label{fig:hidden-local}
 \end{figure}
 
@@ -665,10 +720,32 @@ The gradients for row 2 of $\bW^{(1)}$ and for $b^{(1)}_2$:
     \bottomrule
   \end{tabular}
 \end{center}
-All non-zero gradients are \textbf{negative}, so gradient descent is expected to move those
-parameters up.
-The two weights attached to $x_1 = 0$ ($w^{(1)}_{11}$ and $w^{(1)}_{21}$)
-have zero gradient and should stay put.
+\begin{itemize}
+  \item \textbf{Most gradients are negative.}  Every non-zero gradient is
+        negative, so gradient descent will \emph{increase} those parameters.
+        This makes sense: the prediction $\yhat = 0.637$ is below the target
+        $y = 1$, and raising these parameters pushes $\yhat$ up.
+
+  \item \textbf{Zero gradients.}  The two weights attached to $x_1 = 0$
+        ($w^{(1)}_{11}$ and $w^{(1)}_{21}$) have zero gradient.  Their input
+        was zero, so they had no effect on the prediction, and gradient
+        descent leaves them unchanged for this example.
+
+  \item \textbf{Output-layer gradients are larger than hidden-layer
+          gradients.}  The output layer's gradients are $0.08$--$0.17$ in size,
+        while the hidden layer's are only about $0.02$.  Each step backwards
+        multiplies by another factor, such as $\sigmoid'(z) \le 0.25$ and a
+        weight of $0.5$, so the signal shrinks as it travels.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Vanishing gradient.}  The shrinking we see here is a precursor to
+  the \emph{vanishing gradient} problem.  In a deep network the error signal
+  is multiplied by one such factor per layer, so it can shrink
+  exponentially on its way back.  The earliest layers then receive
+  gradients so small that they barely learn.
+\end{notebox}
+
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Update}
 
@@ -700,8 +777,44 @@ With all gradients in hand, we apply one gradient descent step
   \end{tabular}
 \end{center}
 
-Running the forward pass again on the same input $(x_1, x_2) = (0, 1)$
-with the new parameters:
+
+\subsection{Did the Loss Go Down?}
+
+Run the forward pass again on the same input $(x_1, x_2) = (0, 1)$, this
+time with the \textbf{new} parameters.
+
+\begin{stepbox}{Step 1 \quad Hidden layer}
+  \begin{align*}
+    z^{(1)}_1 & = (0.500)(0) + (-0.498)(1) + 0.502 = \sol[2.5cm]{0.004} \\
+    z^{(1)}_2 & = (0.500)(0) + (0.502)(1) + 0.002 = \sol[2.5cm]{0.504}
+  \end{align*}
+  \[
+    h_1 = \sigmoid(z^{(1)}_1) = \sol[2.5cm]{0.501},
+    \qquad
+    h_2 = \sigmoid(z^{(1)}_2) = \sol[2.5cm]{0.623}
+  \]
+\end{stepbox}
+
+\vspace{0.8em}
+
+\begin{stepbox}{Step 2 \quad Output layer}
+  \[
+    z^{(2)} = (0.508)(0.501) + (0.510)(0.623) + 0.017 = \sol[2.5cm]{0.589}
+  \]
+  \[
+    \yhat = \sigmoid(z^{(2)}) = \sol[2.5cm]{0.643}
+  \]
+\end{stepbox}
+
+\vspace{0.8em}
+
+\begin{stepbox}{Step 3 \quad Loss}
+  \[
+    J = (1 - 0.643)^2 \approx \sol[2.5cm]{0.127}
+  \]
+\end{stepbox}
+
+
 
 \begin{center}
   \renewcommand{\arraystretch}{1.4}
@@ -719,16 +832,8 @@ with the new parameters:
 After one update step the prediction has moved closer to the target $y = 1$,
 and the loss has dropped.
 
-\begin{warnbox}
-  \textbf{One forward--backward pass updates weights for one input.}
-  In practice we cycle through all four XOR inputs (or use mini-batches),
-  accumulate gradients, and take one update step per batch.
-  After hundreds or thousands of such cycles the network converges and
-  correctly classifies all four XOR inputs.
-\end{warnbox}
-
 % ══════════════════════════════════════════════════════════════════════════════
-\section{The Big Picture}
+\section{The Training Loop}
 
 The full training loop is now complete in principle:
 
@@ -755,6 +860,27 @@ The full training loop is now complete in principle:
 \end{center}
 
 \vspace{0.5em}
+
+
+
+Check out the interactive demo.
+\rimg[0.8]{img/2026-11-10-11-12-30.png}{Interactive demo of one forward--backward pass.}
+
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{XOR Problem}
+
+In practice we cycle through all four XOR inputs,
+average the gradients, and take one update step per batch. After hundreds
+or thousands of such cycles the network correctly classifies all four
+XOR inputs.
+
+Check out the interactive demo.
+
+\rimg[0.8]{img/2026-11-10-11-14-40.png}{Interactive demo of training on the XOR problem. The network learns to classify the XOR inputs correctly.}
+\end{document}
+
+
 
 \begin{notebox}
   \textbf{Note:} Plain gradient descent works, but it can be slow or sensitive to the
