@@ -44,13 +44,13 @@
 - Exercise: [PDF](/src/T03_ffn_basics/S2/gradient_descent_student.pdf)
 - Solution: [PDF](/src/T03_ffn_basics/S2/gradient_descent_solution.pdf)
 - Resources: [Notebook](https://molab.marimo.io/notebooks/nb_rbDX93QKCS78meqp4fBzoi)
-- Lecture: TBA
+- Lecture: [PDF](./lectures/T03_ffn_basics/S2.pdf)
 
 ## Forward Pass
 
 - Exercise: [PDF](/src/T03_ffn_basics/S3/forward_pass_student.pdf)
 - Solution: [PDF](/src/T03_ffn_basics/S3/forward_pass_solution.pdf)
-- Lecture: TBA
+- Lecture: [PDF](./lectures/T03_ffn_basics/S3.pdf)
 
 ## Backpropagation
 
@@ -59,4 +59,4 @@
 - Resources:
   - [Notebook 1](https://molab.marimo.io/notebooks/nb_KcnAygQZJbrRzcCgHqeAcV)
   - [Notebook 2](https://molab.marimo.io/notebooks/nb_n1sccNnQtQodfGo7hbbh33)
-- Lecture: TBA
+- Lecture: [PDF](./lectures/T03_ffn_basics/S4.pdf)
