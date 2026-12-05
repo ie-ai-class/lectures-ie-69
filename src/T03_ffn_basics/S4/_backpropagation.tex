@@ -418,22 +418,6 @@ We work right to left through the computation graph:
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Backward Pass: Hidden Layer}
 
-The output layer is done, but the hidden layer has parameters of its own to
-update: four weights $w^{(1)}_{11}, w^{(1)}_{12}, w^{(1)}_{21}, w^{(1)}_{22}$
-and two biases $b^{(1)}_1, b^{(1)}_2$.  These sit further from $J$: each one
-reaches the loss through $z^{(1)}_i$, then $h_i$, then $z^{(2)}$ and $\yhat$
-(see Figure~\ref{fig:hidden-signal}).  The chain rule therefore gives longer
-chains, one link per step:
-
-\begin{align*}
-  \pd{J}{w^{(1)}_{ij}} & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
-  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{w^{(1)}_{ij}} \\[0.4em]
-  \pd{J}{b^{(1)}_i}    & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
-  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{b^{(1)}_i}
-\end{align*}
-with $i, j \in \{1, 2\}$.  The first two factors are the same ones we
-computed for the output layer, so we can reuse them.
-
 \begin{figure}[H]
   \centering
   \begin{tikzpicture}
@@ -474,30 +458,111 @@ computed for the output layer, so we can reuse them.
 \end{figure}
 
 
-To update $\bW^{(1)}$ and $\bb^{(1)}$ we need
-$\partial J / \partial w^{(1)}_{ij}$ and $\partial J / \partial b^{(1)}_i$.
-Working right to left, the chains are:
+The output layer is done, but the hidden layer has parameters of its own to
+update: four weights $w^{(1)}_{11}, w^{(1)}_{12}, w^{(1)}_{21}, w^{(1)}_{22}$
+and two biases $b^{(1)}_1, b^{(1)}_2$.  These sit further from $J$: each one
+reaches the loss through $z^{(1)}_i$, then $h_i$, then $z^{(2)}$ and $\yhat$
+(see Figure~\ref{fig:hidden-signal}).  The chain rule therefore gives longer
+chains, one link per step:
 
 \begin{align*}
-  J \;\xleftarrow{\partial J/\partial \yhat}\;
-  \yhat \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
-  z^{(2)} \;\xleftarrow{\partial z^{(2)}/\partial h_i}\;
-  h_i \;\xleftarrow{\partial h_i/\partial z^{(1)}_i}\;
-  z^{(1)}_i & \;\xleftarrow{\partial z^{(1)}_i/\partial w^{(1)}_{ij}}\;
-  w^{(1)}_{ij}                                                          \\[0.4em]
-  J \;\xleftarrow{\partial J/\partial \yhat}\;
-  \yhat \;\xleftarrow{\partial \yhat/\partial z^{(2)}}\;
-  z^{(2)} \;\xleftarrow{\partial z^{(2)}/\partial h_i}\;
-  h_i \;\xleftarrow{\partial h_i/\partial z^{(1)}_i}\;
-  z^{(1)}_i & \;\xleftarrow{\partial z^{(1)}_i/\partial b^{(1)}_i}\;
-  b^{(1)}_i
+  \pd{J}{w^{(1)}_{ij}} & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
+  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{w^{(1)}_{ij}} \\[0.4em]
+  \pd{J}{b^{(1)}_i}    & = \pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}} \cdot
+  \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i} \cdot \pd{z^{(1)}_i}{b^{(1)}_i}
+\end{align*}
+with $i, j \in \{1, 2\}$.
+
+Drawn as a path, the chains are:
+
+\begin{align*}
+  w^{(1)}_{ij} & \;\xrightarrow{\partial z^{(1)}_i/\partial w^{(1)}_{ij}}\;
+  z^{(1)}_i \;\xrightarrow{\partial h_i/\partial z^{(1)}_i}\;
+  h_i \;\xrightarrow{\partial z^{(2)}/\partial h_i}\;
+  z^{(2)} \;\xrightarrow{\partial \yhat/\partial z^{(2)}}\;
+  \yhat \;\xrightarrow{\partial J/\partial \yhat}\;
+  J                                                                         \\[0.4em]
+  b^{(1)}_i    & \;\xrightarrow{\partial z^{(1)}_i/\partial b^{(1)}_i}\;
+  z^{(1)}_i \;\xrightarrow{\partial h_i/\partial z^{(1)}_i}\;
+  h_i \;\xrightarrow{\partial z^{(2)}/\partial h_i}\;
+  z^{(2)} \;\xrightarrow{\partial \yhat/\partial z^{(2)}}\;
+  \yhat \;\xrightarrow{\partial J/\partial \yhat}\;
+  J
 \end{align*}
 
-As in the output layer, the weight and bias chains share every link except
-the last.
+\subsection{Calculate error signals at the hidden layer}
 
-We already know $\delta^{(2)} = \partial J / \partial z^{(2)} = -0.168$.
-The chain rule gives the error signal at hidden unit $i$:
+As in the output layer, the weight and bias chains share every link except
+the last.  So we can group the factors in three parts:
+\[
+  \pd{J}{w^{(1)}_{ij}}
+  =
+  \underbrace{\pd{J}{\yhat} \cdot \pd{\yhat}{z^{(2)}}}_{\delta^{(2)}\ \text{(already known)}}
+  \cdot
+  \underbrace{\pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i}}_{\text{two new links}}
+  \cdot
+  \underbrace{\pd{z^{(1)}_i}{w^{(1)}_{ij}}}_{\text{last link}}.
+\]
+The product of the first two parts is the derivative of the loss with
+respect to the hidden pre-activation $z^{(1)}_i$.  We give it a name, as we did
+for $\delta^{(2)}$:
+\[
+  \delta^{(1)}_i
+  \;=\; \pd{J}{z^{(1)}_i}
+  \;=\; \delta^{(2)} \cdot \pd{z^{(2)}}{h_i} \cdot \pd{h_i}{z^{(1)}_i}.
+\]
+
+Since $z^{(2)} = w^{(2)}_1 h_1 + w^{(2)}_2 h_2 + b^{(2)}$, the link from $z^{(2)}$ to $h_i$ is the weight that connects them:
+\[
+  \pd{z^{(2)}}{h_1} = w^{(2)}_1 , \qquad
+  \pd{z^{(2)}}{h_2} = w^{(2)}_2.
+\]
+Also, since $h_i = \sigmoid(z^{(1)}_i)$, the link from $h_i$ to $z^{(1)}_i$ is the sigmoid derivative:
+\[
+  \pd{h_i}{z^{(1)}_i} = \sigmoid'(z^{(1)}_i) = h_i(1 - h_i).
+\]
+Therefore, we have
+\[
+  \delta^{(1)}_i
+  \;=\; \delta^{(2)}
+  \cdot w^{(2)}_i
+  \cdot \sigmoid'(z^{(1)}_i)
+  \;=\; \delta^{(2)}
+  \cdot w^{(2)}_i
+  \cdot h_i(1 - h_i).
+\]
+
+
+
+% ──────────────────────────────────────────────────────────────────────────────
+\begin{stepbox}{Step 4 \quad Error signal at hidden unit 1}
+
+  With $\delta^{(2)} = -0.168$, $w^{(2)}_1 = 0.5$ and $h_1 = 0.500$:
+  \begin{align*}
+    \delta^{(1)}_1
+     & = \delta^{(2)} \cdot w^{(2)}_1 \cdot \sigmoid'(z^{(1)}_1)
+    = \delta^{(2)} \cdot w^{(2)}_1 \cdot h_1(1 - h_1)              \\
+     & = (-0.168)(0.5)(0.500 \times 0.500)
+    = \sol[3cm]{-0.021}
+  \end{align*}
+\end{stepbox}
+
+\vspace{0.8em}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\begin{stepbox}{Step 5 \quad Error signal at hidden unit 2}
+
+  With $\delta^{(2)} = -0.168$, $w^{(2)}_2 = 0.5$ and $h_2 = 0.622$:
+  \begin{align*}
+    \delta^{(1)}_2
+     & = \delta^{(2)} \cdot w^{(2)}_2 \cdot \sigmoid'(z^{(1)}_2)
+    = \delta^{(2)} \cdot w^{(2)}_2 \cdot h_2(1 - h_2)              \\
+     & = (-0.168)(0.5)(0.622 \times 0.378)
+    \approx \sol[3cm]{-0.020}
+  \end{align*}
+\end{stepbox}
+
+\vspace{0.8em}
 
 
 \begin{figure}[H]
@@ -564,15 +629,18 @@ The chain rule gives the error signal at hidden unit $i$:
     \;=\; \pd{J}{z^{(1)}_i}
     \;=\; \delta^{(2)}
     \cdot w^{(2)}_i
-    \cdot \sigmoid'\!\left(z^{(1)}_i\right).
+    \cdot \sigmoid'\!\left(z^{(1)}_i\right)
+    \;=\; \delta^{(2)}
+    \cdot w^{(2)}_i
+    \cdot h_i(1 - h_i).
   \]
 
   Three factors multiplied together:
   \begin{enumerate}[nosep]
     \item $\delta^{(2)}$: error signal from the layer ahead.
     \item $w^{(2)}_i$: how strongly $h_i$ connects to the output.
-    \item $\sigmoid'(z^{(1)}_i)$: how sensitive $h_i$ is to its own
-          pre-activation.
+    \item $\sigmoid'(z^{(1)}_i) = h_i(1 - h_i)$: how sensitive $h_i$ is to
+          its own pre-activation.
   \end{enumerate}
 
   Once $\delta^{(1)}_i$ is known, the weight gradients follow the same rule
@@ -584,6 +652,14 @@ The chain rule gives the error signal at hidden unit $i$:
 \end{patternbox}
 
 \vspace{0.8em}
+
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Applying the Pattern}
+
+With the hidden error signals in hand, each hidden-layer gradient is
+$\delta^{(1)}_i$ times one last link, the derivative of $z^{(1)}_i$ with
+respect to the parameter (Figure~\ref{fig:hidden-local}).
 
 \begin{figure}[H]
   \centering
@@ -640,11 +716,13 @@ The chain rule gives the error signal at hidden unit $i$:
 \end{figure}
 
 % ──────────────────────────────────────────────────────────────────────────────
-\subsection{Applying the Pattern to $h_1$}
+\subsubsection{Hidden unit 1 (\texorpdfstring{$h_1$}{h1})}
 
+From Step 4, the error signal at hidden unit 1 is
 \[
   \delta^{(1)}_1
   = \delta^{(2)} \cdot w^{(2)}_1 \cdot \sigmoid'(z^{(1)}_1)
+  = \delta^{(2)} \cdot w^{(2)}_1 \cdot h_1(1 - h_1)
   = (-0.168)(0.5)(0.250)
   = \sol[3cm]{-0.021}
 \]
@@ -672,11 +750,13 @@ The gradients for row 1 of $\bW^{(1)}$ and for $b^{(1)}_1$:
 \end{notebox}
 
 % ──────────────────────────────────────────────────────────────────────────────
-\subsection{Applying the Pattern to $h_2$}
+\subsubsection{Hidden unit 2 (\texorpdfstring{$h_2$}{h2})}
 
+From Step 5, the error signal at hidden unit 2 is
 \[
   \delta^{(1)}_2
   = \delta^{(2)} \cdot w^{(2)}_2 \cdot \sigmoid'(z^{(1)}_2)
+  = \delta^{(2)} \cdot w^{(2)}_2 \cdot h_2(1 - h_2)
   = (-0.168)(0.5)(0.235)
   \approx \sol[3cm]{-0.020}
 \]
