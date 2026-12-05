@@ -60,3 +60,20 @@
   - [Notebook 1](https://molab.marimo.io/notebooks/nb_KcnAygQZJbrRzcCgHqeAcV)
   - [Notebook 2](https://molab.marimo.io/notebooks/nb_n1sccNnQtQodfGo7hbbh33)
 - Lecture: [PDF](./lectures/T03_ffn_basics/S4.pdf)
+
+## Adam Optimizer
+
+- Exercise: [PDF](/src/T03_ffn_basics/S5/adam_student.pdf)
+- Solution: [PDF](/src/T03_ffn_basics/S5/adam_solution.pdf)
+- Lecture: N/A
+
+## Multi-Layer Perceptron (MLP)
+
+- Exercise: [PDF](/src/T03_ffn_basics/S6/mlp_student.pdf)
+- Solution: [PDF](/src/T03_ffn_basics/S6/mlp_solution.pdf)
+- Resources:
+  - [XOR Regression](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S41_XOR_regression.py)
+  - [XOR Classification](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S42_XOR_classification.py)
+  - [Diabetes Progression Prediction](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S43_regression.ipynb)
+  - [Iris Species Prediction](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S44_classification.ipynb)
+- Lecture: N/A

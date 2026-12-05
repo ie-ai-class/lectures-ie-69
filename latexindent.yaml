@@ -1,0 +1,4 @@
+# Local settings for latexindent (used by LaTeX Workshop's formatter, see .vscode/settings.json)
+# Treat code environments as verbatim so their contents are never re-indented.
+verbatimEnvironments:
+  codebox: 1

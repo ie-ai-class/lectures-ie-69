@@ -1,109 +1,12 @@
 \documentclass[12pt, a4paper]{article}
 
-% ── Packages ──────────────────────────────────────────────────────────────────
-\usepackage{amsmath, amssymb, amsthm}
-\usepackage{geometry}
-\usepackage{booktabs}
-\usepackage{array}
-\usepackage{hyperref}
-\usepackage{xcolor}
-\usepackage{tcolorbox}
-\usepackage{enumitem}
-\usepackage{parskip}
-\usepackage{tikz}
-\usetikzlibrary{arrows.meta, positioning, calc}
-
-\geometry{margin=2.5cm}
-
-% ══════════════════════════════════════════════════════════════════════════════
-% ── Student-mode switch ───────────────────────────────────────────────────────
-\newif\ifstudentmode
-\studentmodefalse
-
-\ifx\studentflag\undefined
-\else
-  \studentmodetrue
-\fi
-% ══════════════════════════════════════════════════════════════════════════════
-
-% ── Student-mode macros ───────────────────────────────────────────────────────
-\newcommand{\sol}[2][6cm]{%
-  \ifstudentmode
-    \underline{\hspace{#1}}%
-  \else
-    {#2}%
-  \fi
-}
-
-\newcommand{\soleq}[2][3cm]{%
-  \ifstudentmode
-    \par\vspace{4pt}%
-    \noindent\rule{\linewidth}{0.5pt}\\[#1]%
-    \noindent\rule{\linewidth}{0.5pt}%
-    \par\vspace{4pt}%
-  \else
-    \[#2\]%
-  \fi
-}
-% ──────────────────────────────────────────────────────────────────────────────
-
-% ── Colors & boxes ────────────────────────────────────────────────────────────
-\definecolor{mainblue}{RGB}{30, 100, 180}
-\definecolor{boxbg}{RGB}{235, 243, 255}
-\definecolor{notebg}{RGB}{255, 248, 230}
-\definecolor{warnbg}{RGB}{255, 235, 235}
-\definecolor{greenbg}{RGB}{230, 255, 235}
-\definecolor{purplebg}{RGB}{245, 235, 255}
-
-\tcbuselibrary{skins, breakable}
-
-\newtcolorbox{resultbox}{
-  colback=boxbg, colframe=mainblue,
-  boxrule=1.2pt, arc=4pt,
-  title={Result},
-  fonttitle=\bfseries\color{white},
-  coltitle=white, attach boxed title to top left={yshift=-2mm, xshift=4mm},
-  boxed title style={colback=mainblue, arc=3pt}
-}
-
-\newtcolorbox{notebox}{
-  colback=notebg, colframe=orange!70!black,
-  boxrule=1pt, arc=4pt,
-  left=4pt, right=4pt
-}
-
-\newtcolorbox{warnbox}{
-  colback=warnbg, colframe=red!60!black,
-  boxrule=1pt, arc=4pt,
-  left=4pt, right=4pt
-}
-
-\newtcolorbox{stepbox}[1]{
-  colback=greenbg, colframe=green!50!black,
-  boxrule=1pt, arc=4pt,
-  title={#1},
-  fonttitle=\bfseries,
-  coltitle=green!30!black
-}
-
-\newtcolorbox{adambox}{
-  colback=purplebg, colframe=purple!60!black,
-  boxrule=1.4pt, arc=4pt,
-  title={Adam Update Rule},
-  fonttitle=\bfseries\color{white},
-  coltitle=white, attach boxed title to top left={yshift=-2mm, xshift=4mm},
-  boxed title style={colback=purple!70!black, arc=3pt}
-}
-% ──────────────────────────────────────────────────────────────────────────────
-
-% ── Theorem environments ───────────────────────────────────────────────────────
-\theoremstyle{definition}
-\newtheorem{example}{Example}[section]
-
-% ── Math macros ───────────────────────────────────────────────────────────────
-\newcommand{\yhat}{\hat{y}}
-\newcommand{\bW}{\mathbf{W}}
-\newcommand{\pd}[2]{\dfrac{\partial #1}{\partial #2}}
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
 
 % ── Document ──────────────────────────────────────────────────────────────────
 \begin{document}
@@ -243,7 +146,7 @@ by its recent gradient history.
 Combining momentum and adaptive step sizes, and adding a small
 \textbf{bias correction} (explained below):
 
-\begin{adambox}
+\begin{purplebox}
   At each training step $t$, for each weight $w$ with gradient $g_t$:
 
   \vspace{0.5em}
@@ -268,14 +171,27 @@ Combining momentum and adaptive step sizes, and adding a small
   \textbf{Default hyperparameters:}
   $\eta = 0.001,\quad \beta_1 = 0.9,\quad \beta_2 = 0.999,\quad
     \varepsilon = 10^{-8}$.
-\end{adambox}
+\end{purplebox}
 
 \vspace{0.5em}
 
-$\varepsilon$ is a tiny constant added to prevent division by zero when
-$\hat{v}_t \approx 0$.
-
 \begin{notebox}
+  \textbf{Subscript vs.\ superscript.}
+  \begin{itemize}[leftmargin=1.5em, itemsep=2pt, topsep=2pt]
+    \item The \emph{subscript} in $m_t$, $v_t$, $g_t$ is a time label:
+          ``the value at step $t$''.
+    \item The \emph{superscript} in $\beta_1^t$, $\beta_2^t$ is a power:
+          $\beta_1$ raised to the power $t$ (e.g.\ $0.9^t$).
+    \item $\beta_1$ and $\beta_2$ themselves are constant hyperparameters;
+          only the step count $t$ changes.
+  \end{itemize}
+
+  \medskip
+  \textbf{What is $\varepsilon$?}
+  A tiny constant added to prevent division by zero when
+  $\hat{v}_t \approx 0$.
+
+  \medskip
   \textbf{Why bias correction?}
   At the start ($t = 1$), $m_0 = 0$ and $v_0 = 0$ --- the running averages
   are initialised at zero and are therefore biased too low.
@@ -417,8 +333,8 @@ Putting everything from Sections 3.2--3.5 together:
          & \quad (a) \textbf{Forward pass} --- compute $\yhat$ and $J$.           \\
          & \quad (b) \textbf{Backpropagation} --- compute $\partial J/\partial w$
     for every weight.                                                             \\
-         & \quad (c) \textbf{Adam update} --- update $m$, $v$, then $w$.          \\
-         & \quad (d) Increment $t$.                                               \\
+         & \quad (c) Increment $t$ (so the first update uses $t = 1$).            \\
+         & \quad (d) \textbf{Adam update} --- update $m$, $v$, then $w$.          \\
     3    & Repeat Step 2 until $J$ is small enough or a maximum number of         \\
          & epochs is reached.                                                     \\
     \bottomrule

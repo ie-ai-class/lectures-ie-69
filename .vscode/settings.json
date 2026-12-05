@@ -7,5 +7,12 @@
     "*.md": "default",
     "*.markdown": "default"
   },
-  "latex-workshop.formatting.latex": "latexindent"
+  "latex-workshop.formatting.latex": "latexindent",
+  "latex-workshop.formatting.latexindent.args": [
+    "-c",
+    "%DIR%/",
+    "%TMPFILE%",
+    "-l=%WORKSPACE_FOLDER%/latexindent.yaml",
+    "-y=defaultIndent: '%INDENT%'"
+  ]
 }
