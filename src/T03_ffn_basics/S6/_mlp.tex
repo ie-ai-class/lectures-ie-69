@@ -714,15 +714,15 @@ $z_1, \dots, z_C$, called \textbf{logits} (raw scores). We want instead a
 probability for each class. The \textbf{softmax} function does this:
 \begin{resultbox}
   \[
-    p_k = \operatorname{softmax}(z_1, \dots, z_C)_k
+    \hat{p}_k = \operatorname{softmax}(z_1, \dots, z_C)_k
     = \frac{e^{z_k}}{\sum_{j=1}^{C} e^{z_j}},
     \qquad k = 1, \dots, C.
   \]
 \end{resultbox}
 Exponentiating makes every score positive, and dividing by the sum makes the
-scores add up to $1$. So $0 < p_k < 1$ and $\sum_k p_k = 1$. The largest
+scores add up to $1$. So $0 < \hat{p}_k < 1$ and $\sum_k \hat{p}_k = 1$. The largest
 logit always gets the largest probability, and the predicted class is the one
-with the highest $p_k$.
+with the highest $\hat{p}_k$.
 
 \begin{stepbox}{Exercise 3 \quad Compute a softmax}
   A network outputs the logits $\bz = [2.0,\; 1.0,\; 0.1]$. Compute the class
@@ -734,7 +734,7 @@ with the highest $p_k$.
     \text{sum} = \sol[1.5cm]{11.212}
   \]
   \[
-    \bp = \bigl[\,\sol[1.3cm]{0.659},\; \sol[1.3cm]{0.242},\;
+    \hat{\bp} = \bigl[\,\sol[1.3cm]{0.659},\; \sol[1.3cm]{0.242},\;
       \sol[1.3cm]{0.099}\,\bigr]
   \]
 \end{stepbox}
@@ -748,7 +748,7 @@ regression. Its multiclass version is the
 \begin{resultbox}
   \[
     J = -\frac{1}{n} \sum_{i=1}^{n} \sum_{k=1}^{C}
-    y^{(i)}_k \,\log p^{(i)}_k .
+    y^{(i)}_k \,\log \hat{p}^{(i)}_k .
   \]
 \end{resultbox}
 Because $\by^{(i)}$ is one-hot, only one term of the inner sum is non-zero:
@@ -758,17 +758,17 @@ the one for the true class. The loss is therefore simply
   \text{probability the model gives to the \emph{true} class of sample } i
   \bigr).
 \]
-If the model is confident and right ($p \to 1$), the term $-\log p \to 0$.
-If it is confident and wrong ($p \to 0$), $-\log p \to \infty$. As in
+If the model is confident and right ($\hat{p} \to 1$), the term $-\log \hat{p} \to 0$.
+If it is confident and wrong ($\hat{p} \to 0$), $-\log \hat{p} \to \infty$. As in
 Section 1.2, $\log$ is the natural logarithm.
 
 \begin{example}
   Two samples with three classes:
   \[
     \begin{array}{lll}
-      \by^{(1)} = [0, 1, 0], & \bp^{(1)} = [0.05,\; \mathbf{0.95},\; 0.00]
+      \by^{(1)} = [0, 1, 0], & \hat{\bp}^{(1)} = [0.05,\; \mathbf{0.95},\; 0.00]
                              & \text{(true class 2)}                       \\[2pt]
-      \by^{(2)} = [0, 0, 1], & \bp^{(2)} = [0.10,\; 0.80,\; \mathbf{0.10}]
+      \by^{(2)} = [0, 0, 1], & \hat{\bp}^{(2)} = [0.10,\; 0.80,\; \mathbf{0.10}]
                              & \text{(true class 3)}
     \end{array}
   \]
@@ -818,7 +818,7 @@ and the loss compares its probabilities with the one-hot label:
     \foreach \i in {1,...,3} \draw[->, gray] (Z\i) -- (SM.west);
     % probabilities
     \foreach \i [evaluate=\i as \y using {2-\i}] in {1,...,3} {
-        \node (P\i) at (8.5,\y) {$p_{\i}$};
+        \node (P\i) at (8.5,\y) {$\hat{p}_{\i}$};
         \draw[->, gray] (SM.east) -- (P\i);
       }
     % loss
@@ -842,7 +842,7 @@ and the loss compares its probabilities with the one-hot label:
   \textbf{A very clean gradient.} When softmax is followed by CCE, the error
   signal at output node $k$ turns out to be simply
   \[
-    \pd{J}{z_k} = p_k - y_k ,
+    \pd{J}{z_k} = \hat{p}_k - y_k ,
   \]
   the same ``prediction minus target'' form we saw for regression in
   Section 3.4. Backpropagation then continues through the hidden layers
@@ -868,8 +868,8 @@ match what the loss function expects:
           \item As \emph{one-hot vectors}: $\by = [0, 0, 1]$.
           \item As an \emph{integer class index}: $y = 2$ (counting from 0)
                 or $y = 3$ (counting from 1). This saves memory when $C$ is
-                large; the loss picks out $p_y$ directly, which is the same
-                number as $\sum_k y_k \log p_k$.
+                large; the loss picks out $\hat{p}_y$ directly, which is the same
+                number as $\sum_k y_k \log \hat{p}_k$.
         \end{itemize}
   \item \textbf{What the network outputs.}
         \begin{itemize}[nosep]
@@ -1069,15 +1069,15 @@ loss = loss_fn(logits, y)  # nn.BCEWithLogitsLoss()
 Here, the output sigmoid has moved into the loss.
 \texttt{nn.BCEWithLogitsLoss()} does two steps at once:
 \[
-  \underbrace{p = \sigmoid\!\left(z^{(2)}\right)}_{\text{output activation}}
+  \underbrace{\hat{p} = \sigmoid\!\left(z^{(2)}\right)}_{\text{output activation}}
   \quad\text{then}\quad
   \underbrace{J = -\frac{1}{n}\sum_{i=1}^{n}
-    \Big[y_i \ln p_i + (1-y_i)\ln(1-p_i)\Big]}_{\text{binary cross-entropy}}.
+    \Big[y_i \ln \hat{p}_i + (1-y_i)\ln(1-\hat{p}_i)\Big]}_{\text{binary cross-entropy}}.
 \]
 Combining them is more numerically stable (it never computes $\ln 0$). To get probabilities after training, apply the sigmoid yourself:
 \begin{codebox}
-probs = torch.sigmoid(model(X))  # z^(2) -> p in (0, 1)
-preds = (probs >= 0.5).float()   # p -> class 0 or 1
+probs = torch.sigmoid(model(X))  # z^(2) -> p_hat in (0, 1)
+preds = (probs >= 0.5).float()   # p_hat -> class 0 or 1
 \end{codebox}
 
 \begin{warnbox}
