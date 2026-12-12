@@ -271,7 +271,8 @@ Insert one sigmoid node between input and output:
 \end{figure}
 
 \[
-  \yhat = w^{(2)}\,\sigmoid\!\bigl(w^{(1)} x + b^{(1)}\bigr) + b^{(2)}.
+  \yhat = w^{(2)}\,\sigmoid\!\bigl(w^{(1)} x + b^{(1)}\bigr) + b^{(2)}
+  = \frac{w^{(2)}}{1 + e^{-(w^{(1)} x + b^{(1)})}} + b^{(2)}.
 \]
 Now the fit is a single ``S'' that has been shifted and stretched.
 It follows the overall rise of the data but not the bumps
@@ -318,7 +319,9 @@ Widen the hidden layer to ten nodes:
 The prediction is a \emph{weighted sum of ten S-curves}:
 \[
   \yhat = \sum_{j=1}^{10} w^{(2)}_j\,
-  \sigmoid\!\bigl(w^{(1)}_j x + b^{(1)}_j\bigr) + b^{(2)}.
+  \sigmoid\!\bigl(w^{(1)}_j x + b^{(1)}_j\bigr) + b^{(2)}
+  = \sum_{j=1}^{10} \frac{w^{(2)}_j}{1 + e^{-(w^{(1)}_j x + b^{(1)}_j)}}
+  + b^{(2)}.
 \]
 Each S-curve can sit at a different place and have a different height and
 steepness, so together they can trace the bumps of the data. Count the
@@ -913,6 +916,23 @@ match what the loss function expects:
                 large; the loss picks out $\hat{p}_y$ directly, which is the same
                 number as $\sum_k y_k \log \hat{p}_k$.
         \end{itemize}
+        Here are three samples ($C = 3$, classes 0, 1, 2) stored both ways:
+        \begin{center}
+          \renewcommand{\arraystretch}{1.25}
+          \begin{tabular}{cccc}
+            \toprule
+            Sample & True class & One-hot label & Integer label \\
+            \midrule
+            1      & 2          & $[0, 0, 1]$   & $2$           \\
+            2      & 0          & $[1, 0, 0]$   & $0$           \\
+            3      & 1          & $[0, 1, 0]$   & $1$           \\
+            \bottomrule
+          \end{tabular}
+        \end{center}
+        For the whole dataset, the one-hot labels form an $n \times C$ matrix
+        (here $3 \times 3$), while the integer labels form a vector of
+        length $n$ (here $[2, 0, 1]$). Both carry exactly the same
+        information.
   \item \textbf{What the network outputs.}
         \begin{itemize}[nosep]
           \item \emph{Probabilities}: the model applies softmax itself,
@@ -946,7 +966,7 @@ match what the loss function expects:
     \foreach \i in {1,...,3} \draw[->, gray] (Z\i) -- (SM.west);
     % probabilities
     \foreach \i [evaluate=\i as \y using {2-\i}] in {1,...,3} {
-        \node (P\i) at (8.5,\y) {$p_{\i}$};
+        \node (P\i) at (8.5,\y) {$\hat{p}_{\i}$};
         \draw[->, gray] (SM.east) -- (P\i);
       }
     % loss
@@ -970,7 +990,7 @@ match what the loss function expects:
     at (10.9, 2.05) {loss function};
   \end{tikzpicture}
   \caption{Model outputs \emph{probabilities}. Softmax is part of the model;
-    the loss function receives $\bp$ and computes only CCE.}
+    the loss function receives $\hat{\bp}$ and computes only CCE.}
   \label{fig:boundary-probs}
 \end{figure}
 
@@ -996,7 +1016,7 @@ match what the loss function expects:
     \foreach \i in {1,...,3} \draw[->, gray] (Z\i) -- (SM.west);
     % probabilities
     \foreach \i [evaluate=\i as \y using {2-\i}] in {1,...,3} {
-        \node (P\i) at (8.5,\y) {$p_{\i}$};
+        \node (P\i) at (8.5,\y) {$\hat{p}_{\i}$};
         \draw[->, gray] (SM.east) -- (P\i);
       }
     % loss
