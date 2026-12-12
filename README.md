@@ -65,7 +65,7 @@
 
 - Exercise: [PDF](/src/T03_ffn_basics/S5/adam_student.pdf)
 - Solution: [PDF](/src/T03_ffn_basics/S5/adam_solution.pdf)
-- Lecture: N/A
+- Lecture: [PDF](./lectures/T03_ffn_basics/S5.pdf)
 
 ## Multi-Layer Perceptron (MLP)
 
