@@ -339,6 +339,44 @@ parameters:
 \paragraph{Step 3: Two hidden layers of 64 nodes.}
 Now stack two wide layers: $1 \to 64 \to 64 \to 1$.
 
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth]
+    \node (x) at (-1.4, 0) {$x$};
+    \node[input] (In) at (0, 0) {In};
+    % hidden layer 1
+    \node[neuron] (A1)  at (3,  2.4) {1};
+    \node[neuron] (A2)  at (3,  1.2) {2};
+    \node[neuron] (A3)  at (3,  0)   {3};
+    \node at (3, -1.05) {$\vdots$};
+    \node[neuron] (A64) at (3, -2.2) {64};
+    % hidden layer 2
+    \node[neuron] (B1) at (6.5,  2.4) {1};
+    \node[neuron] (B2) at (6.5,  1.2) {2};
+    \node[neuron] (B3) at (6.5,  0)   {3};
+    \node at (6.5, -1.05) {$\vdots$};
+    \node[neuron] (B64) at (6.5, -2.2) {64};
+    % output
+    \node[neuron, draw=green!50!black, fill=greenbg] (Out) at (9.5, 0) {Out};
+    \node (yh) at (10.9, 0) {$\yhat$};
+
+    \draw[->, thick] (x) -- (In);
+    \draw[->, thick] (Out) -- (yh);
+    \foreach \a in {A1,A2,A3,A64} {
+        \draw[wire, ->] (In) -- (\a);
+        \foreach \b in {B1,B2,B3,B64}
+        \draw[wire, ->] (\a) -- (\b);
+      }
+    \foreach \b in {B1,B2,B3,B64}
+    \draw[wire, ->] (\b) -- (Out);
+
+    \node[layerlabel, align=center] at (3, -3.4) {Hidden layer 1\\($\sigmoid$)};
+    \node[layerlabel, align=center] at (6.5, -3.4) {Hidden layer 2\\($\sigmoid$)};
+  \end{tikzpicture}
+  \caption{Two hidden layers of 64 sigmoid nodes each and a linear output.
+    Every node is connected to every node in the next layer.}
+\end{figure}
+
 \begin{center}
   \renewcommand{\arraystretch}{1.3}
   \begin{tabular}{lccc}
