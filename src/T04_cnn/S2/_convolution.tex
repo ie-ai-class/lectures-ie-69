@@ -44,7 +44,7 @@
 \begin{center}
   {\LARGE \textbf{Section 4.2: The Convolution Operation}} \\[0.3em]
   {\large\itshape Kernels, Padding, Stride, Channels and Gradients} \\[0.5em]
-  {\large AI-IM Class --- Lecture Notes}%
+  {\large AI-IE Class --- Lecture Notes}%
   \ifstudentmode
     \quad {\normalsize\color{gray}[Student Copy]}%
   \fi
@@ -66,7 +66,7 @@ precise and compute it by hand. We
 \end{itemize}
 
 \paragraph{Notation.}
-As in Section 3.4, bold capitals are arrays and lower-case letters are their
+As in Section 3.6, bold capitals are arrays and lower-case letters are their
 entries. The input is $\bX$ with entries $x_{i,j}$; the kernel is $\bW$ with
 entries $w_{u,v}$; the output (pre-activation) is $\bZ$ with entries
 $z_{i,j}$; $b$ is the bias. The kernel has size $k \times k$. Do not confuse
@@ -646,7 +646,7 @@ print(conv(x).shape)       # torch.Size([64, 32, 28, 28])
 
 A convolution is linear in its input, so, like any linear map, it can be
 written as a matrix--vector product $\bz = \bW \bx$, exactly as in a fully
-connected layer (Section 3.4). The matrix just has a special form.
+connected layer (Section 3.6). The matrix just has a special form.
 
 \begin{stepbox}{Exercise 7 \quad Write the convolution as a matrix}
   Take $\bx = (x_1, \dots, x_5)$ and $\bw = (w_1, w_2, w_3)$, valid
@@ -683,7 +683,7 @@ correct, and that is why CNNs learn from far less data than MLPs.
 
 The kernel weights are learned by gradient descent, so we need
 $\partial J / \partial w_u$. The matrix view tells us how: weight $w_u$
-appears in \emph{every} row, once per output position. In Section 3.3 each
+appears in \emph{every} row, once per output position. In Section 3.4 each
 weight affected the loss along one path. Here $w_u$ affects the loss through
 every $z_i$, and the chain rule adds up all the paths.
 
@@ -713,7 +713,7 @@ every $z_i$, and the chain rule adds up all the paths.
 \end{figure}
 
 Write $\delta_i = \partial J / \partial z_i$ for the gradient arriving at
-output $i$ from later layers (as in Section 3.3). Since
+output $i$ from later layers (as in Section 3.4). Since
 $z_i = \sum_u w_u x_{i+u-1} + b$, we have
 $\partial z_i / \partial w_u = x_{i+u-1}$ and $\partial z_i / \partial b = 1$.
 The chain rule, summed over all outputs, gives:

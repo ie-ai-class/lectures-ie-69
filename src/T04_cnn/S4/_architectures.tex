@@ -59,7 +59,7 @@
 \begin{center}
   {\LARGE \textbf{Section 4.4: Famous CNN Architectures}} \\[0.3em]
   {\large\itshape From LeNet-5 to ConvNeXt, and Transfer Learning} \\[0.5em]
-  {\large AI-IM Class --- Lecture Notes}%
+  {\large AI-IE Class --- Lecture Notes}%
   \ifstudentmode
     \quad {\normalsize\color{gray}[Student Copy]}%
   \fi
@@ -221,7 +221,7 @@ trained on $224 \times 224$ colour images. Its architecture was not new; what
 made it work were practical choices that are still standard today:
 \begin{itemize}[nosep]
   \item \textbf{ReLU} instead of $\tanh$, which trained several times faster
-        (Section 3.4);
+        (Section 3.6);
   \item \textbf{GPUs}: two gaming graphics cards, for about a week;
   \item \textbf{data augmentation}: random crops and flips of the training
         images, to get more data for free;
@@ -390,7 +390,7 @@ $F(\bH)$, which is \emph{added} to the block's input through a
 \end{figure}
 
 \paragraph{Why it helps the gradient.}
-Recall the vanishing-gradient problem of Section 3.4: backpropagation
+Recall the vanishing-gradient problem of Section 3.6: backpropagation
 multiplies one derivative per layer, and a product of many small numbers is
 tiny. Take one scalar ``layer'' $y = f(x)$ with derivative $f'$. The residual
 version $y = x + f(x)$ has derivative $1 + f'$. The $1$ comes from the

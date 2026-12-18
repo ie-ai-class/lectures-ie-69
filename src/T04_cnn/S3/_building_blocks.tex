@@ -52,7 +52,7 @@
 \begin{center}
   {\LARGE \textbf{Section 4.3: Building a CNN}} \\[0.3em]
   {\large\itshape Activation, Pooling and the Classifier Head} \\[0.5em]
-  {\large AI-IM Class --- Lecture Notes}%
+  {\large AI-IE Class --- Lecture Notes}%
   \ifstudentmode
     \quad {\normalsize\color{gray}[Student Copy]}%
   \fi
@@ -64,7 +64,7 @@
 
 Section 4.2 gave us the convolutional layer. A real CNN wraps every
 convolution with two more steps and finishes with the MLP classifier of
-Section 3.4. In this section we
+Section 3.6. In this section we
 \begin{itemize}[nosep]
   \item describe the three stages of a typical CNN layer,
   \item compute max and average pooling by hand and see why pooling gives
@@ -279,7 +279,7 @@ A CNN for classification has two parts:
         of channels. The network trades spatial detail (\emph{where}) for
         richer features (\emph{what});
   \item a \textbf{classifier head}: flatten the final feature maps into a
-        vector and feed it to the MLP classifier of Section 3.4, ending in
+        vector and feed it to the MLP classifier of Section 3.6, ending in
         $C$ logits, softmax and the cross-entropy loss.
 \end{enumerate}
 
@@ -334,7 +334,7 @@ model = nn.Sequential(
 )
 \end{codebox}
 
-As in Section 3.4, the model outputs logits; \texttt{nn.CrossEntropyLoss}
+As in Section 3.6, the model outputs logits; \texttt{nn.CrossEntropyLoss}
 applies softmax and cross-entropy together.
 
 \begin{notebox}
@@ -437,7 +437,7 @@ before the GAP closes most of the gap here too.
 
 Training a CNN means backpropagating through all three stages. Section 4.2
 handled the convolution; ReLU passes the gradient where its input was
-positive and blocks it elsewhere, as in Section 3.4. Pooling has no
+positive and blocks it elsewhere, as in Section 3.6. Pooling has no
 parameters, but the gradient must still pass through it to reach the earlier
 layers.
 \begin{itemize}
