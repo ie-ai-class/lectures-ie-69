@@ -23,6 +23,17 @@
   brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
   window/.style={draw=orange!80!black, line width=1.6pt},
   outcell/.style={draw=mainblue, line width=1.6pt},
+  % larger nodes for the backpropagation figures (match T03 Section 3.4)
+  bpinput/.style={circle, draw=gray!60, fill=gray!15,
+      minimum size=0.95cm, thick, font=\small},
+  bpnode/.style={circle, draw=mainblue, fill=white,
+      minimum size=0.95cm, thick, font=\small},
+  lossnode/.style={circle, draw=red!70!black, fill=warnbg,
+      minimum size=1.1cm, thick, font=\small},
+  param/.style={rectangle, rounded corners=3pt, draw=orange!80!black,
+      fill=notebg, thick, minimum size=0.75cm, font=\small},
+  wone/.style={->, thick, green!50!black},
+  wtwo/.style={->, thick, gray!70},
 }
 
 % \drawgrid{<shift>}{<fill>}{<rows>} — grid of unit cells with values,
@@ -271,15 +282,15 @@ zeros before convolving.
   \centering
   \begin{tikzpicture}[x=0.6cm, y=0.6cm]
     \foreach \r in {1,...,6} \foreach \c in {1,...,6} {
-          \pgfmathtruncatemacro{\border}{(\r==1)||(\r==6)||(\c==1)||(\c==6)}
-          \ifnum\border=1
-            \draw[gray!60, fill=gray!15] (\c-1,-\r+1) rectangle ++(1,-1);
-            \node[font=\scriptsize, gray] at (\c-0.5,-\r+0.5) {0};
-          \else
-            \draw[gray!70, fill=white] (\c-1,-\r+1) rectangle ++(1,-1);
-            \node[font=\scriptsize] at (\c-0.5,-\r+0.5) {$x$};
-          \fi
-        }
+        \pgfmathtruncatemacro{\border}{(\r==1)||(\r==6)||(\c==1)||(\c==6)}
+        \ifnum\border=1
+          \draw[gray!60, fill=gray!15] (\c-1,-\r+1) rectangle ++(1,-1);
+          \node[font=\scriptsize, gray] at (\c-0.5,-\r+0.5) {0};
+        \else
+          \draw[gray!70, fill=white] (\c-1,-\r+1) rectangle ++(1,-1);
+          \node[font=\scriptsize] at (\c-0.5,-\r+0.5) {$x$};
+        \fi
+      }
     \draw[thick] (1,-1) rectangle (5,-5);
     \draw[window] (0,0) rectangle (3,-3);
     \node[layerlabel, align=center] at (3,-6.9)
@@ -306,11 +317,11 @@ $n + 2p - k + 1$. Three choices of $p$ have names.
   \renewcommand{\arraystretch}{1.4}
   \begin{tabular}{llll}
     \toprule
-    Type  & Padding $p$          & Output length & Use                       \\
+    Type  & Padding $p$         & Output length & Use                     \\
     \midrule
-    Valid & $0$                  & $n - k + 1$   & shrinks; common           \\
-    Same  & $(k-1)/2$ ($k$ odd)  & $n$           & keeps size; most common   \\
-    Full  & $k - 1$              & $n + k - 1$   & grows; rare in CNNs       \\
+    Valid & $0$                 & $n - k + 1$   & shrinks; common         \\
+    Same  & $(k-1)/2$ ($k$ odd) & $n$           & keeps size; most common \\
+    Full  & $k - 1$             & $n + k - 1$   & grows; rare in CNNs     \\
     \bottomrule
   \end{tabular}
 \end{center}
@@ -603,17 +614,6 @@ Compare this with the MLP formula $(n_{\ell-1} + 1)\,n_\ell$: one filter
 plays the role of one node, and its $C_{\text{in}} k^2$ weights are its
 inputs. The difference is that the same filter is reused at every position.
 
-\begin{codebox}
-import torch
-import torch.nn as nn
-
-conv = nn.Conv2d(in_channels=3, out_channels=32, kernel_size=5)
-x = torch.randn(64, 3, 32, 32)      # a batch of 64 colour images
-
-print(conv.weight.shape)   # torch.Size([32, 3, 5, 5])
-print(conv.bias.shape)     # torch.Size([32])
-print(conv(x).shape)       # torch.Size([64, 32, 28, 28])
-\end{codebox}
 
 \begin{stepbox}{Exercise 6 \quad Shapes and parameters}
   A batch of colour images of size $32 \times 32$ passes through two
@@ -623,11 +623,11 @@ print(conv(x).shape)       # torch.Size([64, 32, 28, 28])
     \renewcommand{\arraystretch}{1.4}
     \begin{tabular}{lccc}
       \toprule
-      Layer                          & Weight shape                    & Parameters               & Output shape               \\
+      Layer                        & Weight shape                  & Parameters             & Output shape                \\
       \midrule
-      Input                          & ---                             & ---                      & $(3, 32, 32)$              \\
-      32 filters $5\times5$, valid   & $\sol[2.4cm]{(32, 3, 5, 5)}$    & $\sol[1.8cm]{2\,432}$    & $\sol[2.4cm]{(32, 28, 28)}$ \\
-      64 filters $3\times3$, same    & $\sol[2.4cm]{(64, 32, 3, 3)}$   & $\sol[1.8cm]{18\,496}$   & $\sol[2.4cm]{(64, 28, 28)}$ \\
+      Input                        & ---                           & ---                    & $(3, 32, 32)$               \\
+      32 filters $5\times5$, valid & $\sol[2.4cm]{(32, 3, 5, 5)}$  & $\sol[1.8cm]{2\,432}$  & $\sol[2.4cm]{(32, 28, 28)}$ \\
+      64 filters $3\times3$, same  & $\sol[2.4cm]{(64, 32, 3, 3)}$ & $\sol[1.8cm]{18\,496}$ & $\sol[2.4cm]{(64, 28, 28)}$ \\
       \bottomrule
     \end{tabular}
   \end{center}
@@ -681,42 +681,159 @@ correct, and that is why CNNs learn from far less data than MLPs.
 % ══════════════════════════════════════════════════════════════════════════════
 \section{Learning the Kernel: Backpropagation}
 
-The kernel weights are learned by gradient descent, so we need
-$\partial J / \partial w_u$. The matrix view tells us how: weight $w_u$
-appears in \emph{every} row, once per output position. In Section 3.4 each
-weight affected the loss along one path. Here $w_u$ affects the loss through
-every $z_i$, and the chain rule adds up all the paths.
+The kernel weights are learned by gradient descent, so we need the gradient
+of the loss $J$ with respect to every kernel weight and the bias. We follow
+the same steps as for the MLP in Section 3.4: draw the forward pass, trace
+the paths from each parameter to $J$, and apply the chain rule. The only new
+feature is weight sharing.
+
+\paragraph{The forward pass.}
+We use the smallest useful example: an input of length $4$, a kernel
+$\bw = (w_1, w_2)$ of width $2$, a bias $b$ and valid padding, which gives
+$3$ outputs:
+\begin{align*}
+  z_1 & = w_1 x_1 + w_2 x_2 + b, \\
+  z_2 & = w_1 x_2 + w_2 x_3 + b, \\
+  z_3 & = w_1 x_3 + w_2 x_4 + b.
+\end{align*}
+The outputs then go on to the loss $J$, possibly through more layers.
 
 \begin{figure}[H]
   \centering
-  \begin{tikzpicture}[x=1.4cm, y=1.6cm, >=Stealth]
-    \foreach \i in {1,...,4} \node[input] (x\i) at (\i, 0) {$x_{\i}$};
-    \foreach \j in {1,...,3} \node[neuron] (z\j) at (\j+0.5, 1) {$z_{\j}$};
-    \node (J) at (2.5, 2) {$J$};
-    \foreach \j in {1,...,3} {
+  \begin{tikzpicture}[>=Stealth]
+    % ── Nodes ──────────────────────────────────────────────────────────────────
+    \foreach \i/\y in {1/3.0, 2/1.0, 3/-1.0, 4/-3.0}
+    \node[bpinput] (x\i) at (0, \y) {$x_{\i}$};
+    \foreach \j/\y in {1/2.0, 2/0, 3/-2.0}
+    \node[bpnode] (z\j) at (5.0, \y) {$z_{\j}$};
+    \node[lossnode] (J) at (9.0, 0) {$J$};
+
+    % ── Connections: w1 (green) and w2 (gray) ─────────────────────────────────
+    \foreach \j in {1,2,3} {
         \pgfmathtruncatemacro{\ja}{\j+1}
-        \draw[red!70!black, line width=1.3pt] (z\j) -- (x\j);
-        \draw[gray!50, line width=0.6pt] (z\j) -- (x\ja);
-        \draw[->, gray] (z\j) -- (J);
+        \draw[wone] (x\j) -- node[sloped, above, font=\scriptsize, pos=0.75]
+        {$w_1$} (z\j);
+        \draw[wtwo] (x\ja) -- node[sloped, below, font=\scriptsize, pos=0.75]
+        {$w_2$} (z\j);
       }
-    \node[font=\scriptsize, red!70!black, anchor=east] at (0.6, 0.5)
-    {$w_1$ (red) is used three times};
-    \node[font=\scriptsize, gray, anchor=west] at (4.4, 0.5)
-    {$w_2$ (gray)};
-    \foreach \j in {1,...,3}
-    \node[font=\scriptsize, mainblue] at (\j+0.15, 1.45) {$\delta_{\j}$};
+
+    % ── Bias annotations ───────────────────────────────────────────────────────
+    \foreach \j/\y in {1/2.0, 2/0, 3/-2.0}
+    \node[font=\scriptsize, gray!80!black] at (5.0, \y+0.72)
+    {$+\,b$};
+
+    % ── Outputs → loss ─────────────────────────────────────────────────────────
+    \foreach \j in {1,2,3} \draw[->, thick, mainblue] (z\j) -- (J);
+    \node[font=\scriptsize, gray!80!black, align=center] at (9.0, -1.0)
+    {(through any\\later layers)};
+
+    % ── Layer labels ───────────────────────────────────────────────────────────
+    \node[font=\small\itshape, gray] at (0,   4.0) {Input};
+    \node[font=\small\itshape, gray] at (5.0, 4.0) {Output (feature map)};
+    \node[font=\small\itshape, gray] at (9.0, 4.0) {Loss};
   \end{tikzpicture}
-  \caption{A kernel of width $2$ on an input of length $4$. Weight $w_1$
-    connects $x_1 \to z_1$, $x_2 \to z_2$ and $x_3 \to z_3$, so its gradient
-    collects one term from each output.}
+  \caption{The forward pass of a 1-D convolution with a kernel of width $2$
+    on an input of length $4$. The same weight $w_1$ (green) is used for all
+    three outputs, and so are $w_2$ (gray) and the bias $b$.}
   \label{fig:backprop}
 \end{figure}
 
-Write $\delta_i = \partial J / \partial z_i$ for the gradient arriving at
-output $i$ from later layers (as in Section 3.4). Since
-$z_i = \sum_u w_u x_{i+u-1} + b$, we have
+\paragraph{Three paths for one weight.}
+In the MLP of Section 3.4, each weight affected the loss along \emph{one}
+path. Here $w_1$ appears in all three equations above, so it reaches $J$
+along \emph{three} paths: through $z_1$, through $z_2$ and through $z_3$.
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=1.2cm, y=1.1cm]
+    % ── Nodes ──────────────────────────────────────────────────────────────────
+    \node[param] (w1) at (-0.5, 4.6) {$w_1$};
+    \foreach \j/\y in {1/2.4, 2/0, 3/-2.4}
+    \node[bpnode] (z\j) at (4.0, \y) {$z_{\j}$};
+    \node[lossnode] (J) at (8.5, 0) {$J$};
+
+    % ── Incoming arrows from the input layer (w1 green, w2 gray) ─────────────────
+    \foreach \j/\y in {1/2.4, 2/0, 3/-2.4} {
+        \draw[wone] (2.9, \y+0.3) -- (z\j);
+        \draw[wtwo] (2.9, \y-0.3) -- (z\j);
+      }
+
+    % ── Parameter links (local derivatives) ────────────────────────────────────
+    \draw[dotted, very thick, orange!80!black] (w1) --
+    node[font=\small, orange!80!black, above right, pos=0.75] {$\pd{z_1}{w_1}$} (z1);
+    \draw[dotted, very thick, orange!80!black] (w1) --
+    node[font=\small, orange!80!black, above right, pos=0.55] {$\pd{z_2}{w_1}$} (z2);
+    \draw[dotted, very thick, orange!80!black] (w1) --
+    node[font=\small, orange!80!black, below left, pos=0.45] {$\pd{z_3}{w_1}$} (z3);
+
+    % ── Forward arrows ─────────────────────────────────────────────────────────
+    \foreach \j in {1,3} \draw[->, thick, mainblue] (z\j) -- (J);
+    \draw[->, thick, mainblue] ($(z2.east)+(0,0.12)$) -- ($(J.west)+(0,0.12)$);
+
+    % ── Backward (chain-rule) arrows ───────────────────────────────────────────
+    \draw[->, thick, red!70!black, dashed] (J.north) to[bend right=30]
+    node[above, font=\small] {$\pd{J}{z_1}$} (z1.north east);
+    \draw[->, thick, red!70!black, dashed] ($(J.west)+(0,-0.12)$) --
+    node[below, font=\small, pos=0.6] {$\pd{J}{z_2}$} ($(z2.east)+(0,-0.12)$);
+    \draw[->, thick, red!70!black, dashed] (J.south) to[bend left=30]
+    node[below, font=\small] {$\pd{J}{z_3}$} (z3.south east);
+  \end{tikzpicture}
+  \caption{Zooming in on $w_1$. The dotted lines show that $w_1$ affects the
+    loss through $z_1$, $z_2$ \emph{and} $z_3$, so its gradient is the sum of
+    three chains $J \to z_i \to w_1$.}
+  \label{fig:kernel-chain}
+\end{figure}
+
+\paragraph{The chain rule.}
+When a parameter reaches $J$ along several paths, the chain rule
+\textbf{adds} the paths. Each path is a product, as in Section 3.4:
+\begin{align*}
+  \pd{J}{w_1} & = \pd{J}{z_1} \cdot \pd{z_1}{w_1}
+  + \pd{J}{z_2} \cdot \pd{z_2}{w_1}
+  + \pd{J}{z_3} \cdot \pd{z_3}{w_1}               \\[0.4em]
+  \pd{J}{w_2} & = \pd{J}{z_1} \cdot \pd{z_1}{w_2}
+  + \pd{J}{z_2} \cdot \pd{z_2}{w_2}
+  + \pd{J}{z_3} \cdot \pd{z_3}{w_2}               \\[0.4em]
+  \pd{J}{b}   & = \pd{J}{z_1} \cdot \pd{z_1}{b}
+  + \pd{J}{z_2} \cdot \pd{z_2}{b}
+  + \pd{J}{z_3} \cdot \pd{z_3}{b}
+\end{align*}
+
+
+As in Section 3.4, we call $\delta_i = \partial J / \partial z_i$ the
+\textbf{error signal} at output $i$. It arrives from the later layers, so
+here we treat it as known.
+
+\begin{stepbox}{Local derivatives}
+  Read the local derivatives from the forward-pass equations:
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.6}
+    \begin{tabular}{cccc}
+      \toprule
+            & $\partial / \partial w_1$ & $\partial / \partial w_2$ & $\partial / \partial b$ \\
+      \midrule
+      $z_1$ & $\sol[1cm]{x_1}$          & $\sol[1cm]{x_2}$          & $\sol[1cm]{1}$          \\
+      $z_2$ & $\sol[1cm]{x_2}$          & $\sol[1cm]{x_3}$          & $\sol[1cm]{1}$          \\
+      $z_3$ & $\sol[1cm]{x_3}$          & $\sol[1cm]{x_4}$          & $\sol[1cm]{1}$          \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.3cm}
+  Substituting into the chain rule:
+  \begin{align*}
+    \pd{J}{w_1} & = \sol[5cm]{\delta_1 x_1 + \delta_2 x_2 + \delta_3 x_3} \\[4pt]
+    \pd{J}{w_2} & = \sol[5cm]{\delta_1 x_2 + \delta_2 x_3 + \delta_3 x_4} \\[4pt]
+    \pd{J}{b}   & = \sol[5cm]{\delta_1 + \delta_2 + \delta_3}
+  \end{align*}
+\end{stepbox}
+
+\paragraph{The general formula.}
+Each gradient has the same pattern: error signal $\times$ the input that the
+weight multiplied, summed over every output position. In general,
+$z_i = \sum_u w_u x_{i+u-1} + b$, so
 $\partial z_i / \partial w_u = x_{i+u-1}$ and $\partial z_i / \partial b = 1$.
-The chain rule, summed over all outputs, gives:
+Summing over all outputs $i$ gives:
 
 \begin{resultbox}
   \[
@@ -744,9 +861,9 @@ The chain rule, summed over all outputs, gives:
     \item Kernel and bias gradients:
           \begin{align*}
             \pd{J}{w_1} & = \delta_1 x_1 + \delta_2 x_2 + \delta_3 x_3
-            = \sol[5cm]{-1 + 2 + 1 = 2}                                 \\
+            = \sol[5cm]{-1 + 2 + 1 = 2}                                    \\
             \pd{J}{w_2} & = \delta_1 x_2 + \delta_2 x_3 + \delta_3 x_4
-            = \sol[5cm]{-2 - 1 - 3 = -6}                                \\
+            = \sol[5cm]{-2 - 1 - 3 = -6}                                   \\
             \pd{J}{b}   & = \delta_1 + \delta_2 + \delta_3 = \sol[5cm]{-1}
           \end{align*}
     \item Update with learning rate $\eta = 0.1$:
@@ -758,22 +875,6 @@ The chain rule, summed over all outputs, gives:
           $\sol[1.5cm]{\text{down}}$.
   \end{enumerate}
 \end{stepbox}
-
-PyTorch reproduces these numbers with automatic differentiation:
-
-\begin{codebox}
-conv = nn.Conv1d(in_channels=1, out_channels=1, kernel_size=2)
-with torch.no_grad():
-    conv.weight[:] = torch.tensor([[[1., -1.]]])
-    conv.bias.zero_()
-
-x = torch.tensor([[[1., 2., -1., 3.]]])   # shape (N, C, length)
-y = torch.tensor([[[0., 2., -3.]]])
-J = 0.5 * ((conv(x) - y) ** 2).sum()
-J.backward()
-print(conv.weight.grad)    # tensor([[[ 2., -6.]]])
-print(conv.bias.grad)      # tensor([-1.])
-\end{codebox}
 
 \begin{notebox}
   \textbf{Gradient with respect to the input.}
@@ -793,14 +894,14 @@ print(conv.bias.grad)      # tensor([-1.])
   \renewcommand{\arraystretch}{1.5}
   \begin{tabular}{ll}
     \toprule
-    Quantity               & Formula                                                                                \\
+    Quantity              & Formula                                                                    \\
     \midrule
-    1-D convolution        & $z_i = \sum_{u} w_u\, x_{i+u-1} + b$                                                   \\
-    2-D, many channels     & $z_{i,j} = \sum_{c}\sum_{u}\sum_{v} w_{c,u,v}\, x_{c,\,i+u-1,\,j+v-1} + b$              \\
-    Output size            & $n_{\text{out}} = \lfloor (n + 2p - k)/s \rfloor + 1$                                 \\
-    Same padding           & $p = (k-1)/2$                                                                          \\
-    Parameters of a layer  & $(C_{\text{in}} k^2 + 1)\, C_{\text{out}}$                                             \\
-    Kernel gradient        & $\partial J / \partial w_u = \sum_i \delta_i\, x_{i+u-1}$                              \\
+    1-D convolution       & $z_i = \sum_{u} w_u\, x_{i+u-1} + b$                                       \\
+    2-D, many channels    & $z_{i,j} = \sum_{c}\sum_{u}\sum_{v} w_{c,u,v}\, x_{c,\,i+u-1,\,j+v-1} + b$ \\
+    Output size           & $n_{\text{out}} = \lfloor (n + 2p - k)/s \rfloor + 1$                      \\
+    Same padding          & $p = (k-1)/2$                                                              \\
+    Parameters of a layer & $(C_{\text{in}} k^2 + 1)\, C_{\text{out}}$                                 \\
+    Kernel gradient       & $\partial J / \partial w_u = \sum_i \delta_i\, x_{i+u-1}$                  \\
     \bottomrule
   \end{tabular}
 \end{center}

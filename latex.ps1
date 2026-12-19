@@ -43,4 +43,7 @@ function Compile-LaTeXDocument {
 # Compile-LaTeXDocument -Folder "src/T03_ffn_basics/S3" -Stem "_forward_pass"
 # Compile-LaTeXDocument -Folder "src/T03_ffn_basics/S4" -Stem "_backpropagation"
 # Compile-LaTeXDocument -Folder "src/T03_ffn_basics/S5" -Stem "_adam"
-Compile-LaTeXDocument -Folder "src/T03_ffn_basics/S6" -Stem "_mlp"
+# Compile-LaTeXDocument -Folder "src/T03_ffn_basics/S6" -Stem "_mlp"
+Compile-LaTeXDocument -Folder "src/T04_cnn/S1" -Stem "_motivation"
+Compile-LaTeXDocument -Folder "src/T04_cnn/S2" -Stem "_convolution"
+Compile-LaTeXDocument -Folder "src/T04_cnn/S3" -Stem "_building_blocks"
