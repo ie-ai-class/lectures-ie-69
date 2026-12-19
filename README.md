@@ -76,7 +76,7 @@
   - [XOR Classification](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S42_XOR_classification.py)
   - [Diabetes Progression Prediction](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S43_regression.ipynb)
   - [Iris Species Prediction](https://github.com/ie-ai-class/codes-ie-69/blob/main/src/T03_ffn_basics/S44_classification.ipynb)
-- Lecture: N/A
+- Lecture: [PDF](/lectures/T03_ffn_basics/S6.pdf)
 
 # Convolutional Neural Networks (CNNs)
 
