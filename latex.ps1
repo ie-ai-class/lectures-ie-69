@@ -47,3 +47,5 @@ function Compile-LaTeXDocument {
 Compile-LaTeXDocument -Folder "src/T04_cnn/S1" -Stem "_motivation"
 Compile-LaTeXDocument -Folder "src/T04_cnn/S2" -Stem "_convolution"
 Compile-LaTeXDocument -Folder "src/T04_cnn/S3" -Stem "_building_blocks"
+Compile-LaTeXDocument -Folder "src/T04_cnn/S4" -Stem "_architectures"
+Compile-LaTeXDocument -Folder "src/T04_cnn/S5" -Stem "_vision_tasks"

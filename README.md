@@ -1,3 +1,10 @@
+---
+title: Main
+layout: home
+nav_order: 1
+permalink: /
+---
+
 # Course Information
 
 - Title: _Artificial Intelligence Techniques in Manufacturing_
