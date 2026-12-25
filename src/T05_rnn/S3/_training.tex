@@ -1,0 +1,448 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\newcommand{\bg}{\mathbf{g}}
+
+% ── Local TikZ styles (match T03/T04) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  cell/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum size=0.9cm, font=\small},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.65cm, inner xsep=4pt, font=\small\sffamily},
+  outn/.style={draw=green!50!black, fill=greenbg, thick, rounded corners=3pt,
+      minimum height=0.65cm, inner xsep=4pt, font=\small},
+  grad/.style={->, very thick, red!70!black},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 5.3: Training an RNN}} \\[0.3em]
+  {\large\itshape Backpropagation Through Time and Why RNNs Forget} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item In Section 5.2 we ran an RNN forward and computed its loss.
+  \item To train it, we need the gradient of the loss with respect to the
+        shared weights.
+  \item The method is ordinary backpropagation (Section 3.4), applied to the
+        unrolled network.
+  \item We focus on the \textbf{intuition}: how the gradient travels back in
+        time, and why it gets weaker (or stronger) at every step.
+  \item This weakness is the main reason LSTMs (Section 5.4) and, later,
+        Transformers were invented.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Backpropagation through time (BPTT).
+  \item The factor the gradient picks up at every step back.
+  \item Vanishing and exploding gradients.
+  \item Why long-term patterns are hard to learn.
+  \item Two practical fixes: gradient clipping and truncated BPTT.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Backpropagation Through Time}
+
+\begin{itemize}
+  \item Unroll the RNN over $T$ steps (Section 5.2, Figure 1).
+  \item The result is a deep feedforward network with one ``layer'' per
+        step.
+  \item Run backpropagation on it, from the last step back to the first.
+  \item This is called \textbf{backpropagation through time} (BPTT).
+  \item Nothing new is needed: the same chain rule as in Section 3.4.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=2.0cm]
+    \node[font=\small] (h0) {$h_0$};
+    \node[cell, right=1.2cm of h0] (h1) {$h_1$};
+    \node[cell, right=of h1] (h2) {$h_2$};
+    \node[cell, right=of h2] (h3) {$h_3$};
+    \foreach \i in {1,2,3} {
+        \node[word, below=0.8cm of h\i] (x\i) {$x_{\i}$};
+        \node[outn, above=0.8cm of h\i] (L\i) {$L_{\i}$};
+        \draw[->, thick] (x\i) -- (h\i);
+        \draw[->, thick] (h\i) -- (L\i);
+      }
+    \draw[->, thick, mainblue] (h0) -- (h1);
+    \draw[->, thick, mainblue] (h1) -- (h2);
+    \draw[->, thick, mainblue] (h2) -- (h3);
+    % backward flow from L3
+    \draw[grad] ([xshift=3mm]L3.south) -- ([xshift=3mm]h3.north);
+    \draw[grad] ([yshift=-3mm]h3.west) -- node[below, font=\scriptsize]
+    {$\times\, \partial h_3/\partial h_2$} ([yshift=-3mm]h2.east);
+    \draw[grad] ([yshift=-3mm]h2.west) -- node[below, font=\scriptsize]
+    {$\times\, \partial h_2/\partial h_1$} ([yshift=-3mm]h1.east);
+    \node[layerlabel, right=0.4cm of h3] {forward};
+    \node[font=\small\itshape, red!70!black, right=0.4cm of L3]
+    {backward from $L_3$};
+  \end{tikzpicture}
+  \caption{Forward pass (black and blue) and the backward flow of the
+    gradient from the loss at step 3 (red). Every step back multiplies the
+    gradient by one more factor.}
+  \label{fig:bptt}
+\end{figure}
+
+\paragraph{A shared weight collects gradients from every step.}
+\begin{itemize}
+  \item The weight $w_h$ is used at step 1, at step 2 and at step 3.
+  \item Each use gives its own contribution to the gradient.
+  \item The total gradient is their \textbf{sum}.
+  \item This is the same rule as for a CNN kernel, which is used at every
+        position (Section 4.2).
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad Adding up the contributions}
+  For the loss $L_3$ at the last step, the contributions to
+  $\partial L_3 / \partial w_h$ from the uses of $w_h$ at steps 3, 2 and 1
+  are $0.30$, $0.06$ and $0.01$.
+  \begin{enumerate}[label=(\alph*)]
+    \item The total gradient is
+          $\partial L_3 / \partial w_h = \sol[4cm]{0.30 + 0.06 + 0.01 = 0.37}$.
+    \item What share of it comes from step 1, the oldest step?
+          \quad $\sol[3cm]{0.01 / 0.37 \approx 3\%}$
+    \item If the output at step 3 really depended on $x_1$, would gradient
+          descent find out easily? \quad
+          $\sol[5cm]{\text{no, that signal is very weak}}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item The contributions get smaller the further back the step is.
+  \item The next section explains why.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{One Step Back: The Gradient Picks Up a Factor}
+
+\begin{itemize}
+  \item Use the scalar RNN of Section 5.2:
+        $h_t = \tanh(w_h\, h_{t-1} + w_x\, x_t + b)$.
+  \item How much does $h_t$ change when $h_{t-1}$ changes a little?
+  \item Chain rule, with $\tanh'(u) = 1 - \tanh^2(u)$:
+\end{itemize}
+\begin{resultbox}
+  \[
+    \pd{h_t}{h_{t-1}} = \underbrace{(1 - h_t^2)}_{\tanh'}
+    \cdot \underbrace{w_h}_{\text{recurrent weight}}
+  \]
+  Going back $k$ steps multiplies $k$ such factors:
+  \[
+    \pd{h_t}{h_{t-k}}
+    = \pd{h_t}{h_{t-1}} \cdot \pd{h_{t-1}}{h_{t-2}} \cdots
+    \pd{h_{t-k+1}}{h_{t-k}} .
+  \]
+\end{resultbox}
+
+\begin{itemize}
+  \item The gradient reaching step $t-k$ from a loss at step $t$ contains
+        this product.
+  \item A product of many numbers is very sensitive to their size.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad The factor in the spike example}
+  In Exercise 1 of Section 5.2, $w_h = 0.5$ and the states were
+  $h_1 = 0.762$, $h_2 = 0.364$, $h_3 = 0.180$.
+  \[
+    \begin{aligned}
+      \pd{h_2}{h_1} & = 0.5\,(1 - 0.364^2) = \sol[1.5cm]{0.434}            \\
+      \pd{h_3}{h_2} & = \sol[3.5cm]{0.5\,(1 - 0.180^2)} = \sol[1.5cm]{0.484} \\
+      \pd{h_3}{h_1} & = \sol[3cm]{0.434 \times 0.484} = \sol[1.5cm]{0.210}
+    \end{aligned}
+  \]
+  Interpretation: if $h_1$ were $0.01$ larger, $h_3$ would be only about
+  $\sol[1.8cm]{0.0021}$ larger.
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Two things shrink the factor.}
+  \begin{itemize}
+    \item $|w_h| < 1$: the memory is scaled down at every step.
+    \item $\tanh' = 1 - h_t^2 \le 1$, and it is close to $0$ when $h_t$ is
+          close to $\pm 1$ (the $\tanh$ is \emph{saturated}).
+    \item So even a large $w_h$ does not guarantee a strong gradient.
+  \end{itemize}
+\end{notebox}
+
+\begin{stepbox}{Exercise 3 \quad A large weight is not enough}
+  Let $w_h = 2$. Compute the factor $w_h(1 - h_t^2)$ when
+  \[
+    h_t = 0.5: \ \sol[4cm]{2(1 - 0.25) = 1.5},
+    \qquad
+    h_t = 0.99: \ \sol[4.5cm]{2(1 - 0.9801) \approx 0.04}.
+  \]
+  A saturated unit almost blocks the gradient, whatever the weight.
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Vanishing and Exploding Gradients}
+
+\begin{itemize}
+  \item Suppose, for simplicity, every factor is about the same number $a$.
+  \item Then $k$ steps back, the gradient is scaled by $a^k$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad Powers of the factor}
+  Fill in $a^k$ (three significant figures).
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcccc}
+      \toprule
+      $a$     & $k = 1$ & $k = 5$               & $k = 10$               & $k = 50$                              \\
+      \midrule
+      $0.5$   & $0.5$   & $\sol[1.4cm]{0.0313}$ & $\sol[1.6cm]{0.000977}$ & $\sol[2cm]{8.9\times10^{-16}}$       \\
+      $0.9$   & $0.9$   & $\sol[1.4cm]{0.590}$  & $\sol[1.6cm]{0.349}$    & $\sol[2cm]{0.00515}$                 \\
+      $1.0$   & $1$     & $\sol[1.4cm]{1}$      & $\sol[1.6cm]{1}$        & $\sol[2cm]{1}$                       \\
+      $1.5$   & $1.5$   & $\sol[1.4cm]{7.59}$   & $\sol[1.6cm]{57.7}$     & $\sol[2cm]{6.4\times10^{8}}$         \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{stepbox}
+
+\begin{resultbox}
+  \begin{itemize}
+    \item $a < 1$: the gradient \textbf{vanishes}. Steps far in the past get
+          almost no gradient, so the RNN cannot learn to use them.
+    \item $a > 1$: the gradient \textbf{explodes}. Updates become huge, the
+          loss jumps around, and values can overflow to \texttt{NaN}.
+    \item Only $a \approx 1$ keeps the gradient stable, and a vanilla RNN has
+          no way to hold it there.
+  \end{itemize}
+\end{resultbox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=0.75cm, y=3cm]
+    \draw[->, thick, gray] (-0.6,0) -- (13.4,0) node[right, font=\small]
+    {$k$ (steps back)};
+    \draw[->, thick, gray] (-0.6,0) -- (-0.6,1.15) node[above, font=\small]
+    {$0.8^k$};
+    \foreach \v [count=\i from 0] in
+    {1,0.8,0.64,0.512,0.41,0.328,0.262,0.21,0.168,0.134,0.107,0.0859,0.0687} {
+        \pgfmathsetmacro{\op}{0.25+0.75*\v}
+        \fill[red!70!black, opacity=\op] (\i-0.35,0) rectangle (\i+0.35,\v);
+        \node[font=\tiny, gray] at (\i,-0.07) {\i};
+      }
+    \node[font=\scriptsize, align=center] at (9.5,0.6)
+    {each step back keeps 80\%:\\after 12 steps, only 7\% is left};
+  \end{tikzpicture}
+  \caption{How strongly a loss at step $t$ ``feels'' the state $k$ steps
+    earlier, when every factor is $0.8$.}
+  \label{fig:decay}
+\end{figure}
+
+\begin{notebox}
+  \textbf{With a vector state.}
+  \begin{itemize}
+    \item Each factor becomes a matrix (it contains $\bW_h$ and the
+          $\tanh'$ of every hidden unit).
+    \item The product of $k$ such matrices behaves like the powers above.
+    \item Its size is set roughly by the largest ``stretch'' of $\bW_h$
+          (its largest singular value): below $1$, vanishing; above $1$,
+          exploding.
+  \end{itemize}
+\end{notebox}
+
+\begin{patternbox}
+  \textbf{Deep in time is like deep in layers.}
+  \begin{itemize}
+    \item A sequence of 100 steps is a network 100 ``layers'' deep.
+    \item Very deep feedforward networks have the same problem, which is why
+          ResNet added skip connections (Section 4.4).
+    \item The LSTM (Section 5.4) uses a very similar trick in time.
+  \end{itemize}
+\end{patternbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Long-Term Dependencies}
+
+\begin{itemize}
+  \item A \textbf{long-term dependency} is an output that depends on an
+        input many steps earlier.
+  \item Olah's two examples (next-word prediction):
+        \begin{itemize}
+          \item ``The clouds are in the \underline{\quad}.'' The clue
+                \tok{clouds} is 3 words back: easy.
+          \item ``I grew up in France \dots\ (many sentences) \dots\ I speak
+                fluent \underline{\quad}.'' The clue \tok{France} is far
+                back: hard.
+        \end{itemize}
+  \item In principle, a vanilla RNN can store the clue in $\bh_t$.
+  \item In practice, training cannot \emph{teach} it to, because the
+        gradient from the answer back to the clue has vanished.
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad Yearly seasonality in demand}
+  Weekly demand peaks every December. To forecast this December, the most
+  useful input is last December: $52$ weeks back.
+  Suppose every factor is $a = 0.9$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Gradient scale from last week: $\sol[1.5cm]{0.9}$
+    \item Gradient scale from 52 weeks back:
+          $0.9^{52} \approx \sol[1.8cm]{0.0042}$
+    \item The signal from last December is about $\sol[1.5cm]{200}$ times
+          weaker than the signal from last week.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item The model learns short-term patterns (the last few weeks) well.
+  \item It mostly misses the yearly season, even though the data contains
+        it.
+  \item A common workaround in forecasting: add ``same week last year'' as
+        an extra input feature, so the model does not need a 52-step memory.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Practical Fixes}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Gradient Clipping (for Exploding Gradients)}
+
+\begin{itemize}
+  \item If the gradient is too long, shrink it before the update.
+  \item Keep its \emph{direction}; cap its \emph{length}.
+\end{itemize}
+\begin{resultbox}
+  With gradient vector $\bg$ and threshold $c$:
+  \[
+    \text{if } \|\bg\| > c: \qquad \bg \leftarrow c\, \frac{\bg}{\|\bg\|}.
+  \]
+  Otherwise $\bg$ is left unchanged.
+\end{resultbox}
+
+\begin{stepbox}{Exercise 6 \quad Clip by norm}
+  Threshold $c = 1$.
+  \begin{enumerate}[label=(\alph*)]
+    \item $\bg = (3,\, 4)$: \quad
+          $\|\bg\| = \sol[1cm]{5}$, \quad clipped
+          $\bg = \sol[3cm]{(0.6,\ 0.8)}$
+    \item $\bg = (0.3,\, 0.4)$: \quad
+          $\|\bg\| = \sol[1cm]{0.5}$, \quad clipped
+          $\bg = \sol[3.5cm]{(0.3,\ 0.4)\ \text{unchanged}}$
+    \item Check that the direction is kept in (a):
+          $0.6 / 0.8 = \sol[1cm]{0.75} = 3/4$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{In PyTorch}, one line between \texttt{backward()} and
+  \texttt{step()}:
+\begin{codebox}
+loss.backward()
+torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+optimizer.step()
+\end{codebox}
+\end{notebox}
+
+\begin{itemize}
+  \item Clipping stops explosions.
+  \item It does \textbf{not} help with vanishing: a tiny gradient is left
+        tiny.
+\end{itemize}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Truncated BPTT (for Long Sequences)}
+
+\begin{itemize}
+  \item Backpropagating through a sequence of $10\,000$ steps is slow and
+        uses a lot of memory: every state must be stored.
+  \item \textbf{Truncated BPTT}: split the sequence into chunks of $k$
+        steps.
+  \item Run forward through the whole sequence, carrying $\bh_t$ from one
+        chunk to the next.
+  \item But backpropagate only \emph{within} each chunk.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=0.55cm]
+    \foreach \c in {0,1,2} {
+        \fill[orange!12, rounded corners] (\c*7+0.1,-0.6) rectangle (\c*7+6.4,0.6);
+        \foreach \j in {1,...,5} \node[cell, minimum size=0.5cm] at (\c*7+\j*1.1,0) {};
+        \draw[grad] (\c*7+5.7,-0.9) -- node[below, font=\scriptsize]
+        {backprop} (\c*7+0.8,-0.9);
+      }
+    \foreach \c in {0,1} \draw[->, very thick, mainblue] (\c*7+6.0,0) --
+    node[above, font=\scriptsize] {$\bh$} (\c*7+7.6,0);
+    \node[layerlabel] at (10.5,1.1) {forward: one long chain};
+  \end{tikzpicture}
+  \caption{Truncated BPTT with chunks of 5 steps. The state flows forward
+    across chunks (blue), but the gradient stops at each chunk boundary.}
+  \label{fig:tbptt}
+\end{figure}
+
+\begin{stepbox}{Exercise 7 \quad Chunks}
+  A text of $1000$ characters is trained with chunks of $k = 50$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Number of chunks: $\sol[3cm]{1000 / 50 = 20}$
+    \item The furthest back a gradient can travel: $\sol[2cm]{50}$ steps
+    \item Can the forward state still carry information from step 1 to
+          step 1000? \quad $\sol[2cm]{\text{yes}}$
+  \end{enumerate}
+\end{stepbox}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{What Does Not Fully Work}
+
+\begin{itemize}
+  \item Careful initialisation, e.g.\ starting $\bW_h$ near the identity
+        matrix, keeps the factor near $1$ at the beginning of training.
+  \item Using ReLU instead of $\tanh$ removes the saturation, but the state
+        can then grow without limit.
+  \item These help a little, but the factor still drifts away from $1$.
+  \item The real fix is to change the cell: give the memory a path where
+        the factor \emph{is} close to $1$, and let the network learn when to
+        keep or erase it.
+  \item That cell is the \textbf{LSTM} (Section 5.4).
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item An RNN is trained by \textbf{backpropagation through time}:
+        ordinary backpropagation on the unrolled network.
+  \item The gradient of a shared weight is the sum of the contributions
+        from every step.
+  \item One step back multiplies the gradient by
+        $\partial h_t / \partial h_{t-1} = w_h (1 - h_t^2)$; $k$ steps back
+        multiplies $k$ such factors.
+  \item Factors below $1$ make the gradient \textbf{vanish}; factors above
+        $1$ make it \textbf{explode}.
+  \item Vanishing gradients make long-term dependencies, such as a yearly
+        season 52 weeks back, very hard to learn.
+  \item \textbf{Gradient clipping} fixes explosions; \textbf{truncated BPTT}
+        makes long sequences affordable. Neither fixes vanishing.
+  \item Fixing vanishing needs a new cell design: gates (Section 5.4).
+\end{itemize}
+
+\end{document}

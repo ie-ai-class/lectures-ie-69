@@ -1,0 +1,527 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\providecommand{\bs}{\mathbf{s}}
+\providecommand{\bc}{\mathbf{c}}
+
+% ── Local TikZ styles (match T03/T04) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  cell/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum size=0.8cm, font=\small},
+  dcell/.style={draw=orange!70!black, fill=notebg, thick, rounded corners=3pt,
+      minimum size=0.8cm, font=\small},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.6cm, inner xsep=4pt, font=\small\sffamily},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 5.5: From RNNs to Language Models}} \\[0.3em]
+  {\large\itshape Encoder--Decoder, Attention, and Why the Field Moved On}
+  \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item We now have a working sequence model: an LSTM or GRU, trained with
+        BPTT, that remembers for hundreds of steps.
+  \item In this section we build larger systems from it: deeper RNNs,
+        two-way RNNs, and the \textbf{encoder--decoder} used for
+        translation.
+  \item The encoder--decoder has a bottleneck, and the fix,
+        \textbf{attention}, is the key idea of modern LLMs.
+  \item We end with the limits of RNNs, which explain why today's LLMs are
+        Transformers.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Stacked and bidirectional RNNs.
+  \item The encoder--decoder (seq2seq) and its bottleneck.
+  \item Attention, by hand.
+  \item What RNNs learn from text.
+  \item Why the field moved on, and what carries over to LLMs.
+  \item A complete PyTorch example: demand forecasting with an LSTM.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Deeper and Two-Way RNNs}
+
+\paragraph{Stacked RNNs.}
+\begin{itemize}
+  \item The sequence of hidden states $\bh_1, \dots, \bh_T$ of one RNN layer
+        is itself a sequence.
+  \item Feed it to a second RNN layer, and so on.
+  \item Lower layers capture local patterns (characters, single weeks);
+        higher layers capture longer ones (words, seasons), as with the
+        layers of a CNN.
+  \item Two to four layers are typical. Karpathy's text models used two or
+        three layers of 512 units.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad A two-layer LSTM}
+  An LSTM block has $n_h(n_h + n_x + 1)$ parameters, and an LSTM has $4$
+  blocks (Section 5.4). Both layers have $n_h = 128$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Layer 1, input size $n_x = 64$:
+          \quad $\sol[5cm]{4 \times 128 \times 193 = 98\,816}$
+    \item Layer 2, whose input is the output of layer 1, so
+          $n_x = \sol[1cm]{128}$:
+          \quad $\sol[5cm]{4 \times 128 \times 257 = 131\,584}$
+    \item Total: $\sol[2.5cm]{230\,400}$
+  \end{enumerate}
+\end{stepbox}
+
+\paragraph{Bidirectional RNNs.}
+\begin{itemize}
+  \item One RNN reads the sequence left to right; a second reads it right
+        to left.
+  \item At each step, the two hidden states are joined:
+        $\bh_t = [\overrightarrow{\bh}_t,\ \overleftarrow{\bh}_t]$.
+  \item Each position then knows both its past and its future.
+  \item Example: in ``\emph{He sat by the bank of the river}'', the meaning
+        of \tok{bank} is decided by a word that comes \emph{after} it.
+  \item But a bidirectional RNN needs the whole sequence in advance.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad Can we read backwards?}
+  For each task, can a bidirectional RNN be used? (Yes / No)
+  \begin{enumerate}[label=(\alph*)]
+    \item Classify a finished customer review as positive or negative:
+          \quad $\sol[1cm]{\text{Yes}}$
+    \item Forecast next week's demand:
+          \quad $\sol[5cm]{\text{No: the future is not known}}$
+    \item Mark each word of a finished sentence as a name or not:
+          \quad $\sol[1cm]{\text{Yes}}$
+    \item Predict the next token while generating text:
+          \quad $\sol[5cm]{\text{No: later tokens do not exist yet}}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item Every LLM that \emph{generates} text, such as GPT or Claude, reads
+        only left to right, as in (d).
+  \item Models that only \emph{read}, such as BERT (2018), look in both
+        directions.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Encoder--Decoder (Seq2seq)}
+
+\begin{itemize}
+  \item Translation is a many-to-many task where the input and output have
+        different lengths (Section 5.1, shape (d)).
+  \item Sutskever et al.\ (2014) used two LSTMs:
+        \begin{itemize}
+          \item the \textbf{encoder} reads the whole input sentence;
+          \item its final state $\bh_T$ is a summary vector of the sentence;
+          \item the \textbf{decoder} starts from this summary and writes the
+                output one token at a time, feeding each output back in
+                (as in text generation, Section 5.2).
+        \end{itemize}
+  \item In 2016, Google Translate switched to a model of this type (with
+        attention, below).
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=1.1cm]
+    \foreach \w [count=\i] in {the, black, cat} {
+        \node[cell] (e\i) at (\i*1.6, 0) {};
+        \node[word, below=0.6cm of e\i] (x\i) {\w};
+        \draw[->, thick] (x\i) -- (e\i);
+      }
+    \foreach \i [count=\p] in {2,3} \draw[->, thick, mainblue] (e\p) -- (e\i);
+    \node[cell, fill=mainblue!35, minimum size=0.9cm] (s) at (6.6, 0)
+    {$\bh_T$};
+    \draw[->, very thick, mainblue] (e3) -- (s);
+    \foreach \w [count=\j] in {le, chat, noir} {
+        \node[dcell] (d\j) at (7.4+\j*1.6, 0) {};
+        \node[word, above=0.6cm of d\j] (y\j) {\w};
+        \draw[->, thick] (d\j) -- (y\j);
+      }
+    \draw[->, very thick, orange!70!black] (s) -- (d1);
+    \foreach \j [count=\p] in {2,3}
+    \draw[->, thick, orange!70!black] (d\p) -- (d\j);
+    \foreach \j [count=\p] in {2,3}
+    \draw[->, gray, dashed] (y\p.east) to[out=-30, in=150] (d\j.north west);
+    \node[layerlabel] at (3.2,-2.0) {encoder};
+    \node[layerlabel] at (10.6,-1.2) {decoder};
+    \node[font=\scriptsize, mainblue, align=center] at (6.6,-1.2)
+    {summary\\(bottleneck)};
+  \end{tikzpicture}
+  \caption{An encoder--decoder translating English into French. The whole
+    input must pass through the single vector $\bh_T$. Dashed arrows: each
+    output word is fed back as the next input.}
+  \label{fig:seq2seq}
+\end{figure}
+
+\paragraph{Encoder--decoder for demand.}
+\begin{itemize}
+  \item Read the last 52 weeks with the encoder.
+  \item The decoder outputs the forecast for week $+1$, feeds it back, and
+        outputs week $+2$, and so on, for a 4-week plan.
+  \item Errors can build up: a bad forecast for week $+1$ becomes the input
+        for week $+2$.
+\end{itemize}
+
+\paragraph{The bottleneck.}
+\begin{itemize}
+  \item Everything the decoder knows about the input is in one fixed-size
+        vector.
+  \item A 5-word sentence and a 50-word sentence get the same space.
+  \item Translation quality of these models dropped sharply for long
+        sentences.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad How tight is the bottleneck?}
+  A 50-word sentence is read with word embeddings of size $300$, and the
+  encoder state has size $512$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Numbers going in: $\sol[3.5cm]{50 \times 300 = 15\,000}$
+    \item The summary is about $\sol[1.5cm]{29}$ times smaller than the
+          input.
+    \item For a 5-word sentence, the summary is $\sol[3cm]{512}$ numbers:
+          the same size.
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Attention: Look Back at Every Input}
+
+\begin{itemize}
+  \item Bahdanau et al.\ (2014): do not squeeze the input into one vector.
+  \item Keep \emph{all} the encoder states $\bh_1, \dots, \bh_T$.
+  \item At every output step, the decoder \textbf{looks back} at all of
+        them and takes what it needs.
+  \item To write \tok{noir}, it should look mostly at \tok{black}; to write
+        \tok{chat}, mostly at \tok{cat}.
+\end{itemize}
+
+\begin{resultbox}
+  At decoder step with state $\bs$ (the \emph{query}):
+  \[
+    \begin{aligned}
+      e_j      & = \bs^\top \bh_j
+               & & \text{score: how relevant is input } j\text{?}   \\
+      \alpha_j & = \frac{e^{e_j}}{\sum_{k=1}^{T} e^{e_k}}
+               & & \text{softmax: attention weights, sum to } 1      \\
+      \bc      & = \sum_{j=1}^{T} \alpha_j\, \bh_j
+               & & \text{context: weighted average of the inputs}
+    \end{aligned}
+  \]
+  The decoder uses the context $\bc$ together with $\bs$ to predict the
+  next output.
+\end{resultbox}
+
+\begin{itemize}
+  \item The score here is a dot product: large when $\bs$ and $\bh_j$ point
+        in similar directions. (Bahdanau used a small neural network
+        instead; the idea is the same.)
+  \item The softmax is the same one used for classification since
+        Section 3.6.
+  \item Everything is differentiable, so the network \emph{learns} where to
+        look.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad Dot-product attention by hand}
+  Three encoder states:
+  $\;\bh_1 = (1,\, 0)$, $\;\bh_2 = (0,\, 1)$, $\;\bh_3 = (1,\, 1)$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Decoder query $\bs = (1,\, 0)$.
+          \vspace{0.2cm}
+          \begin{center}
+            \renewcommand{\arraystretch}{1.4}
+            \begin{tabular}{lccc}
+              \toprule
+                                 & $j = 1$              & $j = 2$              & $j = 3$              \\
+              \midrule
+              score $e_j$        & $1$                  & $\sol[1.2cm]{0}$     & $\sol[1.2cm]{1}$     \\
+              $e^{e_j}$          & $2.718$              & $\sol[1.2cm]{1}$     & $\sol[1.2cm]{2.718}$ \\
+              weight $\alpha_j$  & $\sol[1.2cm]{0.422}$ & $\sol[1.2cm]{0.155}$ & $\sol[1.2cm]{0.422}$ \\
+              \bottomrule
+            \end{tabular}
+          \end{center}
+          \[
+            \bc = 0.422\,(1, 0) + 0.155\,(0, 1) + 0.422\,(1, 1)
+            = \sol[3cm]{(0.844,\ 0.577)}
+          \]
+    \item The next decoder step has query $\bs = (0,\, 2)$.
+          Scores: $(\sol[0.6cm]{0},\ \sol[0.6cm]{2},\ \sol[0.6cm]{2})$;
+          weights: $(\sol[1.2cm]{0.063},\ \sol[1.2cm]{0.468},\
+            \sol[1.2cm]{0.468})$;
+          context: $\bc = \sol[3cm]{(0.531,\ 0.936)}$.
+    \item Which input is almost ignored in (b)?
+          \quad $\sol[3cm]{\bh_1}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item Each output step chooses a different mix of the inputs.
+  \item There is no bottleneck: long inputs keep all their states.
+  \item The attention weights can be drawn as a grid (Figure~\ref{fig:align}),
+        which shows what the model ``looked at''.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1.1cm, y=0.8cm]
+    \foreach \row [count=\r] in {{0.85,0.05,0.10},{0.05,0.15,0.80},{0.05,0.85,0.10}} {
+        \foreach \v [count=\c] in \row {
+            \pgfmathtruncatemacro{\p}{\v*100}
+            \fill[mainblue!\p] (\c-1,-\r+1) rectangle ++(1,-1);
+            \pgfmathtruncatemacro{\dark}{\v>0.5}
+            \ifnum\dark=1
+              \node[font=\scriptsize, white] at (\c-0.5,-\r+0.5) {\v};
+            \else
+              \node[font=\scriptsize] at (\c-0.5,-\r+0.5) {\v};
+            \fi
+          }
+      }
+    \draw[gray] (0,0) grid (3,-3);
+    \foreach \w [count=\c] in {the, black, cat}
+    \node[font=\small\sffamily] at (\c-0.5,0.4) {\w};
+    \foreach \w [count=\r] in {le, chat, noir}
+    \node[font=\small\sffamily, anchor=east] at (-0.1,-\r+0.5) {\w};
+    \node[layerlabel] at (1.5,1.0) {input (English)};
+    \node[layerlabel, rotate=90] at (-1.4,-1.5) {output (French)};
+  \end{tikzpicture}
+  \caption{Attention weights for one translation (illustrative numbers).
+    Each row sums to $1$. French puts the adjective after the noun, and the
+    attention follows the word order across.}
+  \label{fig:align}
+\end{figure}
+
+\begin{patternbox}
+  \textbf{From attention to the Transformer.}
+  \begin{itemize}
+    \item In 2017, Vaswani et al.\ asked: if attention can find the relevant
+          inputs, do we still need the recurrence?
+    \item Their answer, the \textbf{Transformer} (``Attention Is All You
+          Need''), keeps attention and drops the RNN entirely.
+    \item Every token attends to every other token (\emph{self-attention}),
+          and residual connections (Section 5.4) carry the signal through
+          many layers.
+    \item GPT, Claude and Gemini are all Transformers.
+  \end{itemize}
+\end{patternbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{What RNNs Learn from Text}
+
+\begin{itemize}
+  \item Karpathy trained character-level LSTMs (Section 5.2) on several
+        kinds of text and printed samples during training.
+  \item On Tolstoy's \emph{War and Peace}, the samples improved in stages:
+        \begin{itemize}
+          \item after 100 iterations: random letters, but with spaces between
+                ``words'';
+          \item a few hundred iterations: short real words, such as
+                \tok{the} and \tok{he};
+          \item after about 2000: correct spelling, punctuation and
+                quotation marks around speech.
+        \end{itemize}
+  \item On \LaTeX{} papers it wrote ``theorems'' that almost compile; on
+        the Linux source code it wrote C with correct indentation and
+        matching brackets.
+  \item The text has the right \emph{style} but no real meaning.
+\end{itemize}
+
+\paragraph{Interpretable neurons.}
+\begin{itemize}
+  \item Karpathy coloured the text by the value of single hidden units.
+  \item Some units had a clear job, although nobody designed them:
+        \begin{itemize}
+          \item one turned on inside quotation marks and off outside;
+          \item one tracked the position within a line;
+          \item one fired inside URLs.
+        \end{itemize}
+  \item This is the counter of Section 5.2 at a larger scale: the network
+        stores whatever helps it predict the next character.
+  \item Studying such units is an early form of \textbf{interpretability}
+        research, which is active for LLMs today.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Why the Field Moved On}
+
+\begin{itemize}
+  \item \textbf{Sequential computation.} $\bh_{100}$ needs $\bh_{99}$, which
+        needs $\bh_{98}$, and so on. A GPU, built to do many things at once,
+        must wait.
+  \item \textbf{Long paths.} Information from token $1$ reaches token
+        $1000$ only through $999$ steps, losing a little each time
+        (Section 5.3), even in an LSTM.
+  \item \textbf{One state.} Without attention, the whole past must fit into
+        $\bh_t$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad RNN versus self-attention}
+  A document has $1000$ tokens.
+  \begin{enumerate}[label=(\alph*)]
+    \item An RNN layer must compute $\sol[1.5cm]{1000}$ steps one after
+          another.
+    \item A self-attention layer computes all $1000$ positions
+          $\sol[3cm]{\text{at the same time}}$.
+    \item Path length from token 1 to token 1000: RNN
+          $\sol[1.2cm]{999}$ steps; self-attention $\sol[1.2cm]{1}$ step.
+    \item With a factor of $0.9$ per step (Section 5.3), what is left of
+          the signal along the RNN path?
+          \quad $0.9^{999} \approx \sol[2.5cm]{\text{almost } 0}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{The price of attention.}
+  \begin{itemize}
+    \item Every token looks at every other token, so the work grows with
+          $T^2$, not $T$.
+    \item This is why LLMs have a limited \emph{context window}.
+    \item Recent ``linear RNN'' models (e.g.\ Mamba, RWKV, xLSTM) bring back
+          recurrence in a form that trains in parallel, to handle very long
+          sequences cheaply.
+  \end{itemize}
+\end{notebox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth]
+    \draw[->, thick, gray] (-0.5,0) -- (14.2,0);
+    \foreach \xx/\yr/\lbl/\pos in {
+    0.0/1990/{Elman:\\simple RNN}/above,
+    2.2/1997/LSTM/below,
+    4.5/2014/{seq2seq,\\GRU, attention}/above,
+    6.8/2016/{Google\\Translate}/below,
+    9.0/2017/Transformer/above,
+    11.2/2018/{GPT-1,\\BERT}/below,
+    13.4/2022/ChatGPT/above} {
+    \fill[mainblue] (\xx,0) circle (3pt);
+    \node[\pos=3pt, font=\scriptsize, align=center] at (\xx,0)
+    {\textbf{\yr}\\\lbl};
+    }
+  \end{tikzpicture}
+  \caption{From recurrent networks to large language models (not to scale).}
+  \label{fig:timeline}
+\end{figure}
+
+\begin{resultbox}
+  \textbf{What carries over from this chapter to LLMs.}
+  \begin{itemize}
+    \item \textbf{Tokens and embeddings}: text becomes a sequence of learned
+          vectors (Sections 5.1, 5.2).
+    \item \textbf{Next-token prediction}: a softmax over the vocabulary,
+          trained with cross-entropy (Section 5.2).
+    \item \textbf{Generation}: sample a token, feed it back, repeat; the
+          temperature controls randomness (Section 5.2).
+    \item \textbf{Additive paths}: the LSTM's cell state becomes the
+          Transformer's residual connection (Section 5.4).
+    \item \textbf{Attention}: look back at every input, weighted by a
+          softmax (this section).
+  \end{itemize}
+  What is dropped: the recurrence itself.
+\end{resultbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{PyTorch: Forecasting Demand with an LSTM}
+
+\begin{itemize}
+  \item The example below uses synthetic weekly demand: a trend, a yearly
+        season and noise.
+  \item Each training example is a window of 52 weeks and the following
+        week. The LSTM could read any length; equal windows just make
+        batching easy, and 52 weeks cover one season.
+  \item It uses the pieces of this chapter: input scaling (Section 5.2),
+        many-to-one with the last state (Section 5.2), gradient clipping
+        (Section 5.3) and an LSTM (Section 5.4).
+\end{itemize}
+
+\begin{codebox}
+import math, torch, torch.nn as nn
+
+# Synthetic weekly demand: trend + yearly season + noise (5 years)
+t = torch.arange(260, dtype=torch.float32)
+demand = 100 + 0.2*t + 20*torch.sin(2*math.pi*t/52) + 5*torch.randn(260)
+x = (demand - demand.mean()) / demand.std()          # scale the input
+
+# Windows: 52 weeks in, next week out
+W = 52
+X = torch.stack([x[i:i+W] for i in range(len(x) - W)]).unsqueeze(-1)
+y = x[W:].unsqueeze(-1)                              # X: (N, 52, 1), y: (N, 1)
+
+class Forecaster(nn.Module):
+    def __init__(self, hidden=32):
+        super().__init__()
+        self.lstm = nn.LSTM(input_size=1, hidden_size=hidden,
+                            batch_first=True)
+        self.out = nn.Linear(hidden, 1)
+
+    def forward(self, x):
+        output, (h_n, c_n) = self.lstm(x)  # h_n: (1, N, hidden)
+        return self.out(h_n[-1])           # many-to-one: last state only
+
+model = Forecaster()
+opt = torch.optim.Adam(model.parameters(), lr=1e-2)
+for epoch in range(200):
+    opt.zero_grad()
+    loss = nn.functional.mse_loss(model(X), y)
+    loss.backward()
+    nn.utils.clip_grad_norm_(model.parameters(), max_norm=1.0)
+    opt.step()
+\end{codebox}
+
+\begin{itemize}
+  \item To forecast, scale the last 52 weeks the same way, call
+        \texttt{model}, and undo the scaling:
+        $\hat x \cdot \text{std} + \text{mean}$.
+  \item Try replacing \texttt{nn.LSTM} by \texttt{nn.GRU} (it returns only
+        \texttt{h\_n}) or \texttt{nn.RNN}, and compare the losses.
+  \item For a real evaluation, keep the last weeks as a test set: never
+        test a forecast on weeks the model was trained on.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item \textbf{Stacked} RNNs learn patterns at several time scales;
+        \textbf{bidirectional} RNNs use the future too, but only when the
+        whole sequence is available.
+  \item The \textbf{encoder--decoder} reads an input sequence into a summary
+        vector and writes an output sequence from it; the single vector is a
+        bottleneck.
+  \item \textbf{Attention} keeps all encoder states and, at every output
+        step, takes a softmax-weighted average of them:
+        $\bc = \sum_j \alpha_j \bh_j$ with $\alpha_j \propto e^{\bs^\top
+            \bh_j}$.
+  \item Character-level RNNs learn spelling, syntax and style, and some
+        hidden units learn clear jobs on their own.
+  \item RNNs compute one step at a time and pass information along long
+        paths; the Transformer keeps attention, drops the recurrence, and
+        became the basis of all modern LLMs.
+\end{itemize}
+
+\end{document}

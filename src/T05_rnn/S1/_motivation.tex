@@ -1,0 +1,669 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a character / token as the model sees it
+
+% ── Local TikZ styles (match T03/T04) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  neuron/.style={circle, draw=mainblue, fill=boxbg,
+      minimum size=0.6cm, inner sep=0pt, thick, font=\scriptsize},
+  input/.style={circle, draw=gray!60, fill=gray!15,
+      minimum size=0.6cm, inner sep=0pt, thick, font=\scriptsize},
+  hlnode/.style={fill=orange!30, draw=orange!80!black},
+  wire/.style={gray!60, line width=0.5pt},
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  cell/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum size=0.9cm, font=\small},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.65cm, inner xsep=4pt, font=\small\sffamily},
+  % task-shape boxes (Karpathy's colours: input / hidden / output)
+  inb/.style={draw=red!60!black, fill=red!15, thick,
+      minimum size=0.42cm, inner sep=0pt},
+  hidb/.style={draw=green!50!black, fill=green!15, thick,
+      minimum size=0.42cm, inner sep=0pt},
+  outb/.style={draw=mainblue, fill=boxbg, thick,
+      minimum size=0.42cm, inner sep=0pt},
+  shapelbl/.style={font=\scriptsize, align=center, text width=2.2cm},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 5.1: Why Recurrent Networks?}} \\[0.3em]
+  {\large\itshape Sequences as Data and the Limits of the MLP} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item In Section 3.6 we built an MLP for regression and classification.
+  \item In Chapter 4 we built CNNs for images, where the input is a
+        \emph{grid}.
+  \item In this chapter the input is a \textbf{sequence}: values that arrive
+        one after another, in order.
+  \item Examples: weekly demand, sensor readings, and the words of a
+        sentence.
+  \item A model that handles sequences well is the first step towards the
+        \textbf{large language models} (LLMs) behind ChatGPT.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item First we see what sequence data looks like and why order matters.
+  \item Then we forecast demand with an MLP and find three weaknesses.
+  \item We list the shapes a sequence task can take.
+  \item We turn text into numbers, so that text is just another sequence.
+  \item Finally, we preview the one idea that fixes the weaknesses: a
+        \textbf{memory} that is updated with the same rule at every step.
+\end{itemize}
+
+
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Data That Comes in Order}
+
+\begin{itemize}
+  \item A \textbf{sequence} is a list of values indexed by time:
+        \[
+          x_1,\; x_2,\; \dots,\; x_T .
+        \]
+  \item $x_t$ is the value at step $t$; $T$ is the length of the sequence.
+  \item Each $x_t$ can be a number (one week's demand) or a vector (one
+        word, or ten sensors read at once).
+  \item The length $T$ can be different for every sample: one product has
+        three years of sales history, another has three weeks.
+\end{itemize}
+
+\paragraph{Running example: weekly demand.}
+\begin{itemize}
+  \item A factory records how many units of a product it sells each week.
+  \item Planning production, inventory and staff needs a \textbf{forecast}
+        of next week's demand.
+  \item This is \textbf{demand forecasting}, one of the most common time
+        series tasks in industrial engineering.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=0.95cm, y=0.13cm, >=Stealth]
+    % highlighted input window: weeks 8 to 11
+    \fill[orange!15] (7.5,0) rectangle (11.5,27);
+    \node[font=\scriptsize, orange!80!black] at (9.5,29.5)
+    {last 4 weeks (input)};
+    % axes
+    \draw[->, thick, gray] (0.4,0) -- (13.4,0) node[right, font=\small] {week};
+    \draw[->, thick, gray] (0.4,0) -- (0.4,31) node[above, font=\small]
+    {demand};
+    \foreach \v [count=\w] in {20,22,25,30,28,24,22,26,31,35,32} {
+        \coordinate (p\w) at (\w,\v-12);
+        \node[font=\tiny, gray] at (\w,-1.8) {\w};
+      }
+    \draw[thick, mainblue] (p1) \foreach \w in {2,...,11} { -- (p\w) };
+    \foreach \v [count=\w] in {20,22,25,30,28,24,22,26,31,35,32} {
+        \fill[mainblue] (p\w) circle (2pt);
+        \node[font=\tiny, above=1pt] at (p\w) {\v};
+      }
+    % the value to forecast
+    \node[font=\tiny, gray] at (12,-1.8) {12};
+    \draw[thick, dashed, orange!80!black] (p11) -- (12,15);
+    \draw[thick, orange!80!black, fill=white] (12,15) circle (3pt);
+    \node[font=\small\bfseries, orange!80!black, right=3pt] at (12,15) {?};
+    \node[font=\scriptsize, orange!80!black, align=center] at (12.6,6)
+    {forecast\\(output)};
+  \end{tikzpicture}
+  \caption{Weekly demand for one product (made-up numbers). To forecast
+    week 12, an MLP looks at a fixed window of the most recent weeks.}
+  \label{fig:demand}
+\end{figure}
+
+\paragraph{Order carries meaning.}
+\begin{itemize}
+  \item Shuffle the eleven weeks in Figure~\ref{fig:demand}.
+  \item The mean and the spread do not change.
+  \item But the trend, the peak at week 10 and the drop since then are gone.
+  \item A good forecast depends on \emph{which value came after which}.
+  \item Compare Chapter 4: an image is a grid where \emph{neighbours in
+          space} matter; a sequence is a line where \emph{neighbours in time}
+        matter.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Forecasting with an MLP}
+
+\begin{itemize}
+  \item An MLP needs a fixed-length input vector.
+  \item The obvious approach: use a \textbf{sliding window} of the last $k$
+        values.
+  \item With $k = 4$, the input at week $t$ is
+        \[
+          \bx = (x_{t-3},\; x_{t-2},\; x_{t-1},\; x_t),
+        \]
+        and the target is next week's demand $x_{t+1}$.
+  \item The output is one linear node with the MSE loss (regression,
+        Section 3.6).
+  \item Every position of the window in Figure~\ref{fig:demand} gives one
+        training example.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1cm, y=1cm]
+    \foreach \lbl [count=\i] in {x_{t-3}, x_{t-2}, x_{t-1}, x_t}
+    \node[input, minimum size=0.9cm] (i\i) at (0, -\i*1.0) {$\lbl$};
+    \foreach \j in {1,2,4} \node[neuron] (n\j) at (2.6, -\j*1.0) {};
+    \node at (2.6, -3.0) {$\vdots$};
+    \node[neuron, minimum size=0.9cm] (o) at (5.0, -2.5) {$\hat x_{t+1}$};
+    \foreach \i in {1,...,4} \foreach \j in {1,2,4} \draw[wire] (i\i) -- (n\j);
+    \foreach \j in {1,2,4} \draw[wire] (n\j) -- (o);
+    \node[layerlabel] at (0, -4.9) {input (4)};
+    \node[layerlabel] at (2.6, -4.9) {hidden (8)};
+    \node[layerlabel] at (5.0, -4.9) {output (1)};
+  \end{tikzpicture}
+  \caption{An MLP that forecasts next week's demand from a 4-week window.}
+  \label{fig:mlpwindow}
+\end{figure}
+
+\begin{itemize}
+  \item This works, and it is a common baseline.
+  \item But it has three weaknesses, and they look a lot like the three
+        weaknesses of the MLP on images (Section 4.1).
+\end{itemize}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Weakness 1: The Window Length Is Fixed}
+
+\begin{itemize}
+  \item The window size $k$ is chosen \emph{before} training.
+  \item Anything older than $k$ weeks is invisible to the model.
+  \item Demand often has a \textbf{yearly season}: the peak of last December
+        is 52 weeks back.
+  \item A 4-week window can never see it.
+  \item A new product with only 3 weeks of history cannot be fed to the
+        model at all.
+  \item For text it is worse: a sentence can be 5 words or 50 words long.
+\end{itemize}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Weakness 2: Parameters Grow with the Window}
+
+\begin{itemize}
+  \item The obvious fix for Weakness 1 is a longer window.
+  \item Recall: a fully connected layer with $n_{\ell-1}$ inputs and
+        $n_\ell$ nodes has $(n_{\ell-1} + 1)\,n_\ell$ parameters.
+  \item Every extra week of history adds a full column of weights.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad Parameters of a window MLP}
+  Count \emph{all} parameters (weights and biases) of an MLP with one hidden
+  layer of $8$ nodes and one output node.
+  \begin{enumerate}[label=(\alph*)]
+    \item A 4-week window (Figure~\ref{fig:mlpwindow}):
+          \[
+            \underbrace{(4+1)\cdot 8}_{\text{hidden}}
+            + \underbrace{(8+1)\cdot 1}_{\text{output}}
+            = \sol[4cm]{40 + 9 = 49}
+          \]
+    \item A 52-week window, to see one full year:
+          \[
+            \sol[7cm]{(52+1)\cdot 8 + (8+1)\cdot 1 = 424 + 9 = 433}
+          \]
+    \item Text: a window of $10$ words, each word stored as a vector of
+          $10\,000$ numbers (Section~\ref{sec:text}), and $128$ hidden nodes.
+          The first layer alone has
+          \[
+            \bigl(\sol[3cm]{10 \times 10\,000} + 1\bigr) \times 128
+            = \sol[3cm]{12\,800\,128}
+            \ \text{parameters.}
+          \]
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item Parameter count grows \emph{linearly} with the window length.
+  \item More parameters need more data, and demand data is small: three
+        years of weekly sales is only 156 numbers.
+\end{itemize}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Weakness 3: A Pattern Learned at One Lag Is Unknown at Another}
+\label{sec:jump}
+
+\begin{itemize}
+  \item Suppose a hidden node has learned to detect a \textbf{jump} in
+        demand in the latest week:
+        \[
+          \bw = (0,\; 0,\; -1,\; 1), \qquad b = 0,
+        \]
+        so that $z = \bw^\top \bx + b = x_t - x_{t-1}$.
+  \item Two windows contain the same jump of $10$ units, one week apart:
+        \[
+          \bx_A = (20,\; 20,\; 20,\; 30), \qquad
+          \bx_B = (20,\; 20,\; 30,\; 30).
+        \]
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad One node, two lags}
+  Compute the pre-activation $z = \bw^\top \bx + b$ for both windows.
+  \[
+    z_A = \sol[5.5cm]{(-1)(20) + (1)(30) = 10},
+    \qquad
+    z_B = \sol[5cm]{(-1)(30) + (1)(30) = 0}
+  \]
+\end{stepbox}
+
+\begin{itemize}
+  \item The node fires for $\bx_A$ and is silent for $\bx_B$, although both
+        windows contain the same jump.
+  \item To notice the jump at every lag, the MLP needs a separate node for
+        each position in the window.
+  \item Each node learns the \emph{same} pattern $(-1, 1)$ from its own
+        examples.
+  \item This is the same problem as the ``bump'' in Section 4.1, now in
+        time instead of space.
+  \item A CNN fixed it by \textbf{sharing} one kernel across positions.
+  \item An RNN will share one set of weights across \textbf{time steps}.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Shapes of a Sequence Task}
+
+\begin{itemize}
+  \item Forecasting reads a sequence and outputs one number.
+  \item Other tasks read or write sequences in other ways.
+  \item Karpathy's well-known picture shows five shapes
+        (Figure~\ref{fig:shapes}).
+  \item \textcolor{red!60!black}{Red}: inputs,
+        \textcolor{green!50!black}{green}: the model's internal state,
+        \textcolor{mainblue}{blue}: outputs.
+        Arrows show how information flows.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=0.6cm, y=0.8cm,
+      flow/.style={->, thick, gray!70}]
+    % (a) one-to-one
+    \begin{scope}
+      \node[inb]  (i1) at (1,0) {};
+      \node[hidb] (h1) at (1,1) {};
+      \node[outb] (o1) at (1,2) {};
+      \draw[flow] (i1) -- (h1); \draw[flow] (h1) -- (o1);
+      \node[shapelbl] at (1,-1) {(a) one-to-one\\\textit{an MLP}};
+    \end{scope}
+    % (b) one-to-many
+    \begin{scope}[xshift=1.4cm]
+      \node[inb] (i1) at (1,0) {};
+      \foreach \c in {1,2,3} {
+          \node[hidb] (h\c) at (\c,1) {};
+          \node[outb] (o\c) at (\c,2) {};
+          \draw[flow] (h\c) -- (o\c);
+        }
+      \draw[flow] (i1) -- (h1);
+      \foreach \c [count=\p] in {2,3} \draw[flow] (h\p) -- (h\c);
+      \node[shapelbl] at (2,-1) {(b) one-to-many\\\textit{image caption}};
+    \end{scope}
+    % (c) many-to-one
+    \begin{scope}[xshift=4.0cm]
+      \foreach \c in {1,2,3} {
+          \node[inb]  (i\c) at (\c,0) {};
+          \node[hidb] (h\c) at (\c,1) {};
+          \draw[flow] (i\c) -- (h\c);
+        }
+      \node[outb] (o3) at (3,2) {};
+      \draw[flow] (h3) -- (o3);
+      \foreach \c [count=\p] in {2,3} \draw[flow] (h\p) -- (h\c);
+      \node[shapelbl] at (2,-1) {(c) many-to-one\\\textit{forecast next week}};
+    \end{scope}
+    % (d) many-to-many, encoder-decoder
+    \begin{scope}[xshift=6.6cm]
+      \foreach \c in {1,2,3} {
+          \node[inb] (i\c) at (\c,0) {};
+        }
+      \foreach \c in {1,...,5} \node[hidb] (h\c) at (\c,1) {};
+      \foreach \c in {4,5} {
+          \node[outb] (o\c) at (\c,2) {};
+          \draw[flow] (h\c) -- (o\c);
+        }
+      \foreach \c in {1,2,3} \draw[flow] (i\c) -- (h\c);
+      \foreach \c [count=\p] in {2,...,5} \draw[flow] (h\p) -- (h\c);
+      \node[shapelbl, text width=3cm] at (3,-1)
+      {(d) many-to-many\\\textit{translation}};
+    \end{scope}
+    % (e) many-to-many, synced
+    \begin{scope}[xshift=10.4cm]
+      \foreach \c in {1,2,3} {
+          \node[inb]  (i\c) at (\c,0) {};
+          \node[hidb] (h\c) at (\c,1) {};
+          \node[outb] (o\c) at (\c,2) {};
+          \draw[flow] (i\c) -- (h\c); \draw[flow] (h\c) -- (o\c);
+        }
+      \foreach \c [count=\p] in {2,3} \draw[flow] (h\p) -- (h\c);
+      \node[shapelbl] at (2,-1) {(e) many-to-many, synced\\\textit{label every
+          frame}};
+    \end{scope}
+  \end{tikzpicture}
+  \caption{Five shapes of a sequence task (after Karpathy, 2015). Only (a)
+    has a fixed-size input and a fixed-size output; it is what an MLP does.}
+  \label{fig:shapes}
+\end{figure}
+
+\begin{itemize}
+  \item (d) has two parts: first read the whole input, then write the
+        output. It is called an \textbf{encoder--decoder} or
+        \textbf{seq2seq} model (Section 5.5).
+  \item In (b)--(e), the green row passes information from one step to the
+        next. This is the memory we are looking for.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad Match the task to its shape}
+  Write the shape, (a)--(e) of Figure~\ref{fig:shapes}, for each task.
+  \begin{enumerate}[label=(\arabic*)]
+    \item Forecast next week's demand from the last 52 weeks:
+          \quad $\sol[3cm]{\text{(c) many-to-one}}$
+    \item Forecast each of the next 4 weeks from the last 52 weeks:
+          \quad $\sol[3.4cm]{\text{(d) many-to-many}}$
+    \item Flag each hour of machine-sensor data as normal or abnormal:
+          \quad $\sol[3cm]{\text{(e) synced}}$
+    \item Classify a customer review as positive or negative:
+          \quad $\sol[3cm]{\text{(c) many-to-one}}$
+    \item Write a text description of a product photo:
+          \quad $\sol[3cm]{\text{(b) one-to-many}}$
+    \item A chatbot reads a question and writes an answer:
+          \quad $\sol[3.4cm]{\text{(d) many-to-many}}$
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Text as a Sequence}
+\label{sec:text}
+
+\begin{itemize}
+  \item Demand is already a number. Text is not.
+  \item To feed text to a network, we first split it into
+        \textbf{tokens}: characters, words, or pieces of words.
+  \item In this chapter we mostly use \textbf{characters}, because the
+        vocabulary is small and every step can be checked by hand.
+  \item The set of all tokens the model knows is its \textbf{vocabulary},
+        of size $V$.
+\end{itemize}
+
+\paragraph{One-hot vectors.}
+\begin{itemize}
+  \item Number the tokens $1, 2, \dots, V$.
+  \item Token number $k$ becomes a vector of length $V$ with a $1$ in
+        position $k$ and $0$ everywhere else.
+  \item This is a \textbf{one-hot} vector, the same encoding we used for
+        class labels in Section 3.6.
+  \item A text of $T$ tokens becomes a sequence $\bx_1, \dots, \bx_T$ of
+        one-hot vectors.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad One-hot encoding of ``hello''}
+  The vocabulary is $\{\tok{h}, \tok{e}, \tok{l}, \tok{o}\}$, numbered
+  $1$ to $4$ in this order, so $V = 4$.
+  Write the five one-hot vectors of \tok{hello} as the columns of a
+  matrix. The first column is given.
+  \[
+    \begin{array}{r@{\quad}c}
+       & \begin{array}{ccccc}
+           \bx_1   & \bx_2   & \bx_3   & \bx_4   & \bx_5   \\
+           \tok{h} & \tok{e} & \tok{l} & \tok{l} & \tok{o}
+         \end{array} \\[4pt]
+      \begin{array}{r}
+        \tok{h} \\ \tok{e} \\ \tok{l} \\ \tok{o}
+      \end{array}
+       &
+      \left[\begin{array}{ccccc}
+                1 & \sol[0.4cm]{0} & \sol[0.4cm]{0} & \sol[0.4cm]{0} & \sol[0.4cm]{0} \\
+                0 & \sol[0.4cm]{1} & \sol[0.4cm]{0} & \sol[0.4cm]{0} & \sol[0.4cm]{0} \\
+                0 & \sol[0.4cm]{0} & \sol[0.4cm]{1} & \sol[0.4cm]{1} & \sol[0.4cm]{0} \\
+                0 & \sol[0.4cm]{0} & \sol[0.4cm]{0} & \sol[0.4cm]{0} & \sol[0.4cm]{1}
+              \end{array}\right]
+    \end{array}
+  \]
+  How many numbers are stored for a 20-word sentence with a vocabulary of
+  $50\,000$ words? \quad $\sol[5cm]{20 \times 50\,000 = 1\,000\,000}$
+\end{stepbox}
+
+\begin{itemize}
+  \item One-hot vectors are long and almost all zeros.
+  \item Section 5.2 shows that the first layer turns them into short, dense
+        vectors called \textbf{embeddings}.
+\end{itemize}
+
+\paragraph{Predicting the next token is classification.}
+\begin{itemize}
+  \item A \textbf{language model} reads the tokens so far and predicts the
+        next one.
+  \item The classes are the $V$ tokens of the vocabulary.
+  \item So the output layer is a softmax over $V$ classes, and the loss is
+        the cross-entropy, exactly as in Section 3.6.
+  \item From ``hello'' we get four training pairs (input $\to$ target):
+        \[
+          \tok{h} \to \tok{e}, \qquad
+          \tok{e} \to \tok{l}, \qquad
+          \tok{l} \to \tok{l}, \qquad
+          \tok{l} \to \tok{o}.
+        \]
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad Why the model needs memory}
+  Suppose a model sees \emph{only the current character} and nothing
+  before it.
+  \begin{enumerate}[label=(\alph*)]
+    \item After input \tok{l}, the targets in the training pairs are
+          $\sol[3cm]{\tok{l} \text{ and } \tok{o}}$.
+    \item The best such a model can do after \tok{l} is
+          $P(\tok{l}) = P(\tok{o}) = \sol[1.2cm]{0.5}$.
+    \item The cross-entropy of each of these two steps is then
+          $-\ln 0.5 = \sol[1.5cm]{0.693}$, and it can never go lower.
+    \item A model that also remembers \emph{how many} \tok{l}'s it has
+          already read can bring this loss to $\sol[1cm]{0}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item The right answer depends on what came \emph{before}, not only on
+        the current input.
+  \item The same is true for demand: the same value of $30$ means
+        something different after a rise than after a fall.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Tokens in real LLMs.}
+  \begin{itemize}
+    \item Real LLMs use tokens that are pieces of words, e.g.\
+          \tok{unbelievable} $\to$ \tok{un} + \tok{believ} + \tok{able}.
+    \item Their vocabularies have about $50\,000$ to $200\,000$ tokens.
+    \item Try it: \url{https://tiktokenizer.vercel.app}
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Key Idea: A Memory Updated Step by Step}
+
+\begin{itemize}
+  \item Instead of looking at a fixed window, read the sequence \emph{one
+          step at a time}.
+  \item Keep a \textbf{state} $h_t$ that summarises everything read so far.
+  \item At each step, combine the old state with the new input, using the
+        \emph{same rule} every time:
+\end{itemize}
+\begin{resultbox}
+  \[
+    h_t = f(h_{t-1},\, x_t), \qquad t = 1, 2, \dots, T
+  \]
+  \begin{itemize}
+    \item $h_0$ is a starting value, usually $0$.
+    \item The rule $f$ is the same at every step, so it works for any
+          length $T$.
+  \end{itemize}
+\end{resultbox}
+
+\paragraph{You already know one such rule.}
+\begin{itemize}
+  \item \textbf{Simple exponential smoothing}, from forecasting courses,
+        is exactly this kind of update:
+        \[
+          h_t = (1 - \alpha)\, h_{t-1} + \alpha\, x_t ,
+        \]
+        where $0 < \alpha < 1$ is the smoothing constant.
+  \item $h_t$ is the smoothed level after week $t$; it is also the forecast
+        for week $t+1$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 6 \quad Exponential smoothing as a recurrence}
+  Let $\alpha = 0.5$, $h_0 = 20$, and the demand for three weeks be
+  $x = (30,\, 20,\, 26)$.
+  \[
+    \begin{aligned}
+      h_1 & = 0.5(20) + 0.5(30) = \sol[1.5cm]{25}                   \\
+      h_2 & = \sol[4.5cm]{0.5(25) + 0.5(20)} = \sol[1.5cm]{22.5}    \\
+      h_3 & = \sol[4.5cm]{0.5(22.5) + 0.5(26)} = \sol[1.5cm]{24.25}
+    \end{aligned}
+  \]
+  The forecast for week 4 is $\sol[1.5cm]{24.25}$.
+  \begin{enumerate}[label=(\alph*)]
+    \item How many parameters does the rule have? \quad
+          $\sol[3cm]{1 \;(\alpha)}$
+    \item How many would it have for 52 weeks of history? \quad
+          $\sol[3cm]{\text{still } 1}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item Old weeks are never cut off. They fade: week $t-k$ has weight
+        $\alpha(1-\alpha)^k$ in $h_t$.
+  \item This fixes all three weaknesses:
+        \begin{itemize}
+          \item any length $T$ (Weakness 1);
+          \item the parameter count does not grow with $T$ (Weakness 2);
+          \item the same rule is applied at every step (Weakness 3).
+        \end{itemize}
+  \item But exponential smoothing is too simple. Its weights are fixed by
+        hand, its state is one number, and it is linear.
+\end{itemize}
+
+\paragraph{From smoothing to a recurrent neural network.}
+\begin{itemize}
+  \item Write smoothing as $h_t = w_h h_{t-1} + w_x x_t$ with
+        $w_h = 1 - \alpha$ and $w_x = \alpha$.
+  \item A \textbf{recurrent neural network} (RNN) keeps this form and
+        changes three things:
+        \begin{itemize}
+          \item the weights are \textbf{learned} by gradient descent;
+          \item the state is a \textbf{vector} $\bh_t$, so it can remember
+                many things at once;
+          \item a \textbf{nonlinear} activation ($\tanh$) is applied.
+        \end{itemize}
+  \item The result, studied in Section 5.2:
+        \[
+          \bh_t = \tanh\!\big(\bW_h\, \bh_{t-1} + \bW_x\, \bx_t + \bb\big).
+        \]
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=1.4cm]
+    % rolled
+    \node[cell] (r) {$f$};
+    \node[word, below=0.6cm of r] (rx) {$x_t$};
+    \node[above=0.6cm of r, font=\small] (ry) {$h_t$};
+    \draw[->, thick] (rx) -- (r);
+    \draw[->, thick] (r) -- (ry);
+    \draw[->, thick, mainblue] ([yshift=-2mm]r.east)
+    .. controls +(1.1,-0.4) and +(1.1,0.4) ..
+    node[right, font=\scriptsize] {$h_{t-1}$} ([yshift=2mm]r.east);
+    \node[layerlabel, below=0.3cm of rx] {rolled};
+
+    \node[font=\Large, right=1.6cm of r] (eq) {$=$};
+
+    % unrolled
+    \node[font=\small, right=0.8cm of eq] (h0) {$h_0$};
+    \node[cell, right=0.8cm of h0] (c1) {$f$};
+    \node[cell, right=of c1] (c2) {$f$};
+    \node[cell, right=of c2] (c3) {$f$};
+    \foreach \i in {1,2,3} {
+        \node[word, below=0.6cm of c\i] (x\i) {$x_{\i}$};
+        \node[above=0.6cm of c\i, font=\small] (y\i) {$h_{\i}$};
+        \draw[->, thick] (x\i) -- (c\i);
+        \draw[->, thick] (c\i) -- (y\i);
+      }
+    \draw[->, thick, mainblue] (h0) -- (c1);
+    \draw[->, thick, mainblue] (c1) -- node[above, font=\scriptsize] {$h_1$} (c2);
+    \draw[->, thick, mainblue] (c2) -- node[above, font=\scriptsize] {$h_2$} (c3);
+    \node[layerlabel, below=0.3cm of x2] {unrolled over three steps};
+  \end{tikzpicture}
+  \caption{Left: the update rule with a loop that feeds the state back in.
+    Right: the same rule drawn once per step. Every box is the same $f$ with
+    the same parameters.}
+  \label{fig:loop}
+\end{figure}
+
+\begin{patternbox}
+  \textbf{Parameter sharing, again.}
+  \begin{itemize}
+    \item A CNN reuses one kernel at every \emph{position in space}
+          (Section 4.1).
+    \item An RNN reuses one set of weights at every \emph{step in time}.
+    \item In both, the number of parameters does not depend on the size of
+          the input.
+  \end{itemize}
+\end{patternbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{center}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{5.2cm}
+    >{\raggedright\arraybackslash}p{4.2cm}
+    >{\raggedright\arraybackslash}p{5.0cm}}
+    \toprule
+    Window-MLP weakness             & Fix                                         & Effect                        \\
+    \midrule
+    Window length fixed in advance  & Read one step at a time                     & Any sequence length $T$       \\
+    Parameters grow with the window & One update rule $f$                         & Parameters independent of $T$ \\
+    Pattern must be relearned at each lag
+                                    & Same weights at every step
+                                    & A pattern learned once is found at any time                                 \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item A sequence $x_1, \dots, x_T$ is data where order matters and the
+        length can vary.
+  \item A sliding-window MLP has a fixed memory, a parameter count that grows
+        with the window, and no sharing across time.
+  \item Sequence tasks come in five shapes: one-to-one, one-to-many,
+        many-to-one, many-to-many (encoder--decoder) and many-to-many
+        (synced).
+  \item Text becomes a sequence of one-hot vectors; predicting the next
+        token is classification with a softmax and cross-entropy.
+  \item A state updated by one rule, $h_t = f(h_{t-1}, x_t)$, handles any
+        length with a fixed number of parameters. Exponential smoothing is
+        the simplest example; the RNN is the learned, nonlinear version.
+\end{itemize}
+
+\end{document}

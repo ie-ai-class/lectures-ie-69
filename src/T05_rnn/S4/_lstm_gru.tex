@@ -1,0 +1,526 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\newcommand{\Ct}{\tilde{C}}         % LSTM candidate value
+
+% ── Local TikZ styles (match T03/T04; LSTM diagram after Olah, 2015) ─────────
+\usetikzlibrary{decorations.pathreplacing, shapes.geometric}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  % learned layer (yellow) and pointwise operation (pink), as in Olah's figures
+  nnlayer/.style={draw=orange!70!black, fill=yellow!40, thick,
+      rounded corners=2pt, minimum width=0.9cm, minimum height=0.6cm,
+      font=\small},
+  pwop/.style={ellipse, draw=red!60!black, fill=pink!40, thick,
+      inner sep=1pt, minimum size=0.55cm, font=\small},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 5.4: Gated Cells --- LSTM and GRU}} \\[0.3em]
+  {\large\itshape Learning What to Keep and What to Forget} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item Section 5.3 showed that a vanilla RNN forgets: every step back
+        multiplies the gradient by $w_h(1 - h_t^2)$, which is usually below
+        $1$.
+  \item The fix is a new cell with a memory path where the factor stays
+        close to $1$.
+  \item The network should also \emph{learn} when to keep a memory, when to
+        add to it, and when to erase it.
+  \item The \textbf{LSTM} (Long Short-Term Memory, Hochreiter and
+        Schmidhuber, 1997) does exactly this with \textbf{gates}.
+  \item The \textbf{GRU} (Gated Recurrent Unit, Cho et al., 2014) is a
+        simpler version of the same idea.
+  \item From about 2014 to 2017, LSTMs were the best models for text,
+        speech and translation.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Gates: a learned ``valve'' between $0$ and $1$.
+  \item The LSTM cell, one gate at a time.
+  \item One LSTM step by hand.
+  \item Why the LSTM remembers longer.
+  \item The GRU, and the cost of each cell.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Gates}
+
+\begin{itemize}
+  \item A \textbf{gate} is a vector of numbers between $0$ and $1$.
+  \item It is computed by a sigmoid layer (Section 3.3) from the current
+        input and the previous state:
+        \[
+          \mathbf{g} = \sigma\big(\bW [\bh_{t-1}, \bx_t] + \bb\big).
+        \]
+  \item $[\bh_{t-1}, \bx_t]$ means the two vectors stacked into one.
+  \item The gate is applied by \textbf{element-wise multiplication}
+        $\odot$:
+        \begin{itemize}
+          \item $g = 0$: let nothing through;
+          \item $g = 1$: let everything through;
+          \item in between: let a fraction through.
+        \end{itemize}
+  \item Because the gate depends on the input, the network decides
+        \emph{at each step} how much to let through.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad A gate as a valve}
+  A gate has pre-activations $\bz = (-4,\, 0,\, 4)$ and is applied to the
+  memory $\mathbf{m} = (2,\, 2,\, 2)$.
+  \[
+    \mathbf{g} = \sigma(\bz) = \bigl(\sol[1.2cm]{0.018},\ \sol[1.2cm]{0.5},\
+    \sol[1.2cm]{0.982}\bigr),
+    \qquad
+    \mathbf{g} \odot \mathbf{m} = \bigl(\sol[1.2cm]{0.036},\ \sol[1.2cm]{1},\
+    \sol[1.2cm]{1.964}\bigr)
+  \]
+  The first entry is $\sol[2cm]{\text{blocked}}$, the second is
+  $\sol[2cm]{\text{halved}}$, the third $\sol[3cm]{\text{passes almost
+          fully}}$.
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The LSTM Cell}
+
+\begin{itemize}
+  \item The LSTM keeps \emph{two} states:
+        \begin{itemize}
+          \item the \textbf{cell state} $C_t$: the long-term memory;
+          \item the \textbf{hidden state} $\bh_t$: the output at step $t$,
+                as in a vanilla RNN.
+        \end{itemize}
+  \item Olah's picture: the cell state is a \textbf{conveyor belt} running
+        straight through the whole sequence.
+  \item Information rides on the belt with only small, controlled changes.
+  \item Three gates control the belt: \textbf{forget}, \textbf{input} and
+        \textbf{output}.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=1cm, y=1cm]
+    % cell outline
+    \draw[rounded corners=8pt, fill=gray!6, draw=gray!60, thick]
+    (0.4,-0.3) rectangle (9.0,4.4);
+    % cell state: the conveyor belt
+    \draw[->, line width=1.6pt, mainblue] (-0.6,3.8) node[left] {$C_{t-1}$}
+    -- (10.0,3.8) node[right] {$C_t$};
+    % pointwise operations and learned layers
+    \node[pwop] (fx) at (2.0,3.8) {$\times$};
+    \node[pwop] (pl) at (5.0,3.8) {$+$};
+    \node[pwop] (ix) at (5.0,2.55) {$\times$};
+    \node[pwop] (th) at (7.9,2.65) {$\tanh$};
+    \node[pwop] (ox) at (7.9,1.3) {$\times$};
+    \node[nnlayer] (lf) at (2.0,1.3) {$\sigma$};
+    \node[nnlayer] (li) at (3.5,1.3) {$\sigma$};
+    \node[nnlayer] (lc) at (5.0,1.3) {$\tanh$};
+    \node[nnlayer] (lo) at (6.5,1.3) {$\sigma$};
+    % inputs: h_{t-1} and x_t joined
+    \draw[thick] (-0.6,0.3) node[left] {$\bh_{t-1}$} -- (6.5,0.3);
+    \draw[thick] (1.2,-1.0) node[below] {$\bx_t$} -- (1.2,0.3);
+    \fill (1.2,0.3) circle (1.8pt);
+    \foreach \n/\x in {lf/2.0, li/3.5, lc/5.0, lo/6.5}
+    \draw[->, thick] (\x,0.3) -- (\n);
+    % gates to operations
+    \draw[->, thick] (lf) -- node[right, font=\scriptsize] {$f_t$} (fx);
+    \draw[->, thick] (li) |- node[pos=0.3, left, font=\scriptsize] {$i_t$} (ix);
+    \draw[->, thick] (lc) -- node[right, font=\scriptsize] {$\Ct_t$} (ix);
+    \draw[->, thick] (ix) -- (pl);
+    \fill (7.9,3.8) circle (1.8pt);
+    \draw[->, thick] (7.9,3.8) -- (th);
+    \draw[->, thick] (th) -- (ox);
+    \draw[->, thick] (lo) -- node[below, font=\scriptsize] {$o_t$} (ox);
+    \draw[->, thick] (ox) |- (10.0,0.3) node[right] {$\bh_t$};
+    % gate names
+    \node[font=\scriptsize, gray] at (2.0,0.02) {forget};
+    \node[font=\scriptsize, gray] at (3.5,0.02) {input};
+    \node[font=\scriptsize, gray] at (5.0,0.02) {candidate};
+    \node[font=\scriptsize, gray] at (6.5,0.02) {output};
+  \end{tikzpicture}
+  \caption{One LSTM cell (after Olah, 2015). Yellow boxes are learned layers;
+    pink ovals are element-wise operations. The cell state $C$ (blue) runs
+    along the top and is changed only by one multiplication and one
+    addition.}
+  \label{fig:lstm}
+\end{figure}
+
+\begin{resultbox}
+  \[
+    \begin{aligned}
+      f_t     & = \sigma\big(\bW_f [\bh_{t-1}, \bx_t] + \bb_f\big)
+              & & \text{forget gate: keep how much?}       \\
+      i_t     & = \sigma\big(\bW_i [\bh_{t-1}, \bx_t] + \bb_i\big)
+              & & \text{input gate: write how much?}  \\
+      \Ct_t   & = \tanh\big(\bW_C [\bh_{t-1}, \bx_t] + \bb_C\big)
+              & & \text{candidate: what to write}                 \\
+      C_t     & = f_t \odot C_{t-1} + i_t \odot \Ct_t
+              & & \text{update the belt}                                \\
+      o_t     & = \sigma\big(\bW_o [\bh_{t-1}, \bx_t] + \bb_o\big)
+              & & \text{output gate: reveal how much?}                \\
+      \bh_t   & = o_t \odot \tanh(C_t)
+              & & \text{new hidden state}
+    \end{aligned}
+  \]
+\end{resultbox}
+
+\paragraph{The gates in words (Olah's language example).}
+\begin{itemize}
+  \item The model reads ``\emph{The cats \dots}'' and stores ``the subject
+        is plural'' in the cell state.
+  \item \textbf{Input gate}: when a new subject appears, write its number
+        (singular or plural) onto the belt.
+  \item \textbf{Forget gate}: when the sentence moves to a new subject,
+        erase the old one.
+  \item \textbf{Output gate}: when a verb is coming, reveal ``plural'', so
+        that the model predicts \tok{are} rather than \tok{is}.
+\end{itemize}
+
+\paragraph{The gates in words (demand).}
+\begin{itemize}
+  \item \textbf{Input}: in a promotion week, write ``promotion effect'' onto
+        the belt.
+  \item \textbf{Forget}: keep the yearly pattern for many weeks; erase the
+        promotion effect once demand is back to normal.
+  \item \textbf{Output}: reveal the parts of the memory that matter for next
+        week's forecast.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad Keep, replace or add}
+  The old cell state is $C_{t-1} = 2$ and the candidate is $\Ct_t = -1$.
+  Compute $C_t = f_t\, C_{t-1} + i_t\, \Ct_t$ for three extreme settings.
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{cccl}
+      \toprule
+      $f_t$ & $i_t$ & $C_t$               & What happened                              \\
+      \midrule
+      $1$   & $0$   & $\sol[1cm]{2}$      & $\sol[4cm]{\text{memory kept unchanged}}$  \\
+      $0$   & $1$   & $\sol[1cm]{-1}$     & $\sol[4cm]{\text{memory replaced}}$        \\
+      $1$   & $1$   & $\sol[1cm]{1}$      & $\sol[4cm]{\text{new information added}}$  \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{One LSTM Step by Hand}
+
+\begin{itemize}
+  \item Use a scalar LSTM: $C_t$, $h_t$ and $x_t$ are all numbers.
+  \item Each gate has its own weights: $z = w\, h_{t-1} + u\, x_t + b$.
+  \item Take $h_{t-1} = 0$ and $x_t = 1$, so each pre-activation is just
+        $z = u + b$.
+\end{itemize}
+\begin{center}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{lccc}
+    \toprule
+    Gate               & $u$   & $b$    & $z = u + b$             \\
+    \midrule
+    forget $f$         & $1$   & $1$    & $2$                     \\
+    input $i$          & $1$   & $-1$   & $0$                     \\
+    candidate $\Ct$    & $1$   & $0$    & $1$                     \\
+    output $o$         & $0.5$ & $0.5$  & $1$                     \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{stepbox}{Exercise 3 \quad One LSTM step}
+  The previous cell state is $C_{t-1} = 2$. Round to three decimals.
+  \[
+    \begin{aligned}
+      f_t   & = \sigma(2) = \sol[1.5cm]{0.881}
+            & \qquad
+      i_t   & = \sigma(0) = \sol[1.5cm]{0.5}                               \\
+      \Ct_t & = \tanh(1) = \sol[1.5cm]{0.762}
+            & \qquad
+      o_t   & = \sigma(1) = \sol[1.5cm]{0.731}
+    \end{aligned}
+  \]
+  \[
+    \begin{aligned}
+      C_t & = f_t\, C_{t-1} + i_t\, \Ct_t
+          = \sol[4.5cm]{0.881(2) + 0.5(0.762)}
+          = \sol[3.5cm]{1.762 + 0.381 = 2.143}                             \\
+      h_t & = o_t \tanh(C_t) = \sol[3cm]{0.731 \times 0.973}
+          = \sol[1.5cm]{0.711}
+    \end{aligned}
+  \]
+  Interpretation: about $\sol[1.5cm]{88\%}$ of the old memory is kept, and
+  half of the candidate is added.
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Why $\tanh$ on the candidate and on $C_t$?}
+  \begin{itemize}
+    \item The candidate can be negative, so the belt can go up or down.
+    \item $C_t$ itself is not squashed and can grow beyond $1$ (here
+          $2.143$).
+    \item $\tanh(C_t)$ brings it back to $(-1, 1)$ before it becomes the
+          output $h_t$.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Why the LSTM Remembers Longer}
+
+\begin{itemize}
+  \item Follow the cell state along the belt:
+        $C_t = f_t\, C_{t-1} + i_t\, \Ct_t$.
+  \item One step back, the factor along the belt is
+        \[
+          \pd{C_t}{C_{t-1}} = f_t
+          \qquad (\text{along the direct path}).
+        \]
+  \item Compare the vanilla RNN of Section 5.3: $w_h (1 - h_t^2)$.
+  \item On the belt, there is no fixed $w_h$ and no $\tanh'$.
+  \item The factor is the forget gate, which the network \emph{learns} and
+        can hold close to $1$ for as long as the memory is needed.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad The belt versus the vanilla RNN}
+  \begin{enumerate}[label=(\alph*)]
+    \item Vanilla RNN with factor $0.5$, over 50 steps:
+          $0.5^{50} \approx \sol[2.5cm]{8.9 \times 10^{-16}}$
+    \item LSTM with $f_t = 0.95$, over 50 steps:
+          $0.95^{50} \approx \sol[1.5cm]{0.077}$
+    \item Demand: an LSTM keeps last year's December peak with
+          $f_t = 0.99$. After 52 weeks, the share left is
+          $0.99^{52} \approx \sol[1.5cm]{0.593}$.
+          Compare the vanilla RNN with factor $0.9$ in Section 5.3:
+          $\sol[1.5cm]{0.0042}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{patternbox}
+  \textbf{An additive path carries the gradient.}
+  \begin{itemize}
+    \item ResNet (Section 4.4): $\mathbf{y} = \mathbf{x} + F(\mathbf{x})$.
+          The identity path lets the gradient skip through many layers.
+    \item LSTM: $C_t = f_t C_{t-1} + i_t \Ct_t$. With $f_t \approx 1$, the
+          belt lets the gradient skip through many time steps.
+    \item The Transformer (Section 5.5 and beyond) uses the same idea, the
+          \emph{residual connection}, in every layer.
+  \end{itemize}
+\end{patternbox}
+
+\begin{notebox}
+  \textbf{A practical trick.}
+  \begin{itemize}
+    \item At initialisation, set the forget-gate bias $\bb_f$ to $1$ (or
+          more).
+    \item Then $f_t = \sigma(1) \approx 0.73$ or higher from the start, so the
+          network begins by remembering instead of forgetting.
+    \item Jozefowicz et al.\ (2015) found that this simple change makes LSTMs
+          noticeably better.
+  \end{itemize}
+\end{notebox}
+
+\begin{itemize}
+  \item The LSTM does not solve the problem completely: $f_t$ is not exactly
+        $1$, and the paths through the gates still shrink.
+  \item In practice, LSTMs learn dependencies over hundreds of steps,
+        compared with about ten for a vanilla RNN.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The GRU: A Simpler Gated Cell}
+
+\begin{itemize}
+  \item The GRU merges the cell state and the hidden state into one,
+        $\bh_t$.
+  \item It has only two gates.
+  \item The forget and input gates become one \textbf{update gate} $z_t$:
+        what is kept and what is written add up to $1$.
+\end{itemize}
+
+\begin{resultbox}
+  \[
+    \begin{aligned}
+      z_t        & = \sigma\big(\bW_z [\bh_{t-1}, \bx_t] + \bb_z\big)
+                 & & \text{update gate}                                    \\
+      r_t        & = \sigma\big(\bW_r [\bh_{t-1}, \bx_t] + \bb_r\big)
+                 & & \text{reset gate}                                     \\
+      \tilde\bh_t & = \tanh\big(\bW \bx_t + \mathbf{U} (r_t \odot \bh_{t-1})
+      + \bb\big)
+                 & & \text{candidate}                                      \\
+      \bh_t      & = (1 - z_t) \odot \bh_{t-1} + z_t \odot \tilde\bh_t
+                 & & \text{blend old and new}
+    \end{aligned}
+  \]
+\end{resultbox}
+
+\begin{itemize}
+  \item $z_t = 0$: copy the old state unchanged (like $f = 1$, $i = 0$).
+  \item $z_t = 1$: replace it with the candidate.
+  \item The \textbf{reset gate} $r_t$ decides how much of the old state is
+        used to build the candidate. With $r_t = 0$ the candidate ignores
+        the past.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Watch the convention.}
+  \begin{itemize}
+    \item Some sources, including PyTorch, swap the roles:
+          $\bh_t = (1 - z_t) \odot \tilde\bh_t + z_t \odot \bh_{t-1}$.
+    \item Both are the same model; only the meaning of $z_t$ is flipped.
+    \item These notes follow Olah (2015) and the original paper.
+  \end{itemize}
+\end{notebox}
+
+\begin{stepbox}{Exercise 5 \quad One GRU step}
+  Scalar GRU with $h_{t-1} = 0.5$ and $x_t = 1$. The gate pre-activations
+  are $0$ (update) and $1$ (reset). For the candidate, $w = u = 1$ and
+  $b = 0$.
+  \[
+    \begin{aligned}
+      z_t        & = \sigma(0) = \sol[1.2cm]{0.5},
+                 \qquad r_t = \sigma(1) = \sol[1.5cm]{0.731}                 \\
+      \tilde h_t & = \tanh\big(1 \cdot 1 + 1 \cdot (r_t\, h_{t-1})\big)
+                 = \tanh(\sol[3.2cm]{1 + 0.731(0.5)})
+                 = \tanh(\sol[1.2cm]{1.366}) = \sol[1.5cm]{0.878}            \\
+      h_t        & = (1 - z_t)\, h_{t-1} + z_t\, \tilde h_t
+                 = \sol[4cm]{0.5(0.5) + 0.5(0.878)} = \sol[1.5cm]{0.689}
+    \end{aligned}
+  \]
+  If instead the update gate were $z_t = 0$, the new state would be
+  $h_t = \sol[1.2cm]{0.5}$: the memory is copied unchanged.
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Cost of Each Cell}
+
+\begin{itemize}
+  \item Every gate (and every candidate) is one layer that maps
+        $[\bh_{t-1}, \bx_t]$ to $n_h$ numbers.
+  \item With input size $n_x$ and hidden size $n_h$, one such block has
+        $n_h (n_h + n_x + 1)$ parameters.
+  \item Vanilla RNN: $1$ block. GRU: $3$ blocks ($z$, $r$, candidate).
+        LSTM: $4$ blocks ($f$, $i$, $\Ct$, $o$).
+\end{itemize}
+
+\begin{stepbox}{Exercise 6 \quad Parameters of the recurrent layer}
+  Hidden size $n_h = 128$, input size $n_x = 64$ (output layer not counted).
+  \[
+    \text{one block} = 128 \times (128 + 64 + 1) = \sol[2cm]{24\,704}
+  \]
+  \vspace{0.1cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcc}
+      \toprule
+      Cell          & Blocks          & Parameters              \\
+      \midrule
+      Vanilla RNN   & $1$             & $24\,704$               \\
+      GRU           & $\sol[0.8cm]{3}$ & $\sol[2cm]{74\,112}$    \\
+      LSTM          & $\sol[0.8cm]{4}$ & $\sol[2cm]{98\,816}$    \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{In PyTorch.}
+  \begin{itemize}
+    \item \texttt{nn.LSTM(64, 128)} reports $99\,328$ and \texttt{nn.GRU(64,
+            128)} reports $74\,496$ parameters.
+    \item As for \texttt{nn.RNN} (Section 5.2), PyTorch keeps two bias
+          vectors per block, so each block has $128$ more.
+    \item An LSTM returns \emph{two} states: \texttt{output, (h\_n, c\_n) =
+            lstm(x)}.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Variants and Which Cell to Use}
+
+\begin{itemize}
+  \item Many variants of the LSTM have been proposed:
+        \begin{itemize}
+          \item \textbf{peephole connections}: the gates also look at
+                $C_{t-1}$ (Gers and Schmidhuber, 2000);
+          \item \textbf{coupled gates}: use $i_t = 1 - f_t$, so that the
+                cell writes exactly as much as it forgets. The GRU does this.
+        \end{itemize}
+  \item Greff et al.\ (2015) compared the popular variants: they all
+        perform about the same.
+  \item Jozefowicz et al.\ (2015) tested over $10\,000$ architectures: a few
+        beat the LSTM on some tasks, but none on all of them.
+\end{itemize}
+
+\begin{center}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{lccc}
+    \toprule
+                          & Vanilla RNN     & GRU              & LSTM                  \\
+    \midrule
+    Gates                 & none            & 2                & 3                     \\
+    States                & $\bh$           & $\bh$            & $\bh$ and $C$         \\
+    Parameters (blocks)   & $1\times$       & $3\times$        & $4\times$             \\
+    Memory span           & roughly 10 steps& hundreds         & hundreds              \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item In practice: start with an LSTM or a GRU, never a vanilla RNN.
+  \item A GRU is smaller and faster and is often just as good.
+  \item An LSTM is the safer default when sequences are long.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Read more.} Olah's step-by-step diagrams of every gate:\newline
+  \url{https://colah.github.io/posts/2015-08-Understanding-LSTMs/}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item A \textbf{gate} is a sigmoid layer whose output, between $0$ and
+        $1$, scales another vector element by element.
+  \item The \textbf{LSTM} keeps a cell state $C_t$ (a ``conveyor belt'')
+        updated by $C_t = f_t \odot C_{t-1} + i_t \odot \Ct_t$, and outputs
+        $\bh_t = o_t \odot \tanh(C_t)$.
+  \item The forget, input and output gates decide what to erase, what to
+        write and what to reveal, at every step.
+  \item Along the belt, the gradient factor is $f_t$, which the network can
+        keep close to $1$; this is why LSTMs remember for hundreds of steps.
+  \item The additive update is the same idea as the ResNet skip connection
+        and the Transformer's residual connection.
+  \item The \textbf{GRU} merges the two states and uses two gates; it costs
+        $3$ blocks of parameters against the LSTM's $4$.
+  \item Gated cells fix forgetting, but they still read one step at a time.
+        Section 5.5 shows what this costs, and how attention points the way
+        to LLMs.
+\end{itemize}
+
+\end{document}

@@ -1,0 +1,645 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a character / token as the model sees it
+\providecommand{\bc}{\mathbf{c}}
+
+% ── Local TikZ styles (match T03/T04) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  cell/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum size=0.9cm, font=\small},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.65cm, inner xsep=4pt, font=\small\sffamily},
+  outn/.style={draw=green!50!black, fill=greenbg, thick, rounded corners=3pt,
+      minimum height=0.65cm, inner xsep=4pt, font=\small},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 5.2: The Vanilla RNN}} \\[0.3em]
+  {\large\itshape One Update Rule, Applied at Every Step} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item In Section 5.1 we saw that a sequence model needs a \textbf{state}
+        $h_t$, updated by one rule $h_t = f(h_{t-1}, x_t)$.
+  \item Exponential smoothing is such a rule, but its weights are fixed,
+        its state is one number, and it is linear.
+  \item In this section we make the rule learnable, vector-valued and
+        nonlinear.
+  \item The result is the \textbf{vanilla recurrent neural network} (RNN),
+        the simplest RNN and the basis of every later variant.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item The update equation, and what each weight matrix does.
+  \item A forward pass by hand: first with one hidden number, then with a
+        vector.
+  \item The output layer and the loss.
+  \item Counting parameters.
+  \item A character-level language model, and how it generates text.
+  \item Demand forecasting with an RNN.
+  \item What the hidden state learns to store.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Recurrence}
+
+\begin{resultbox}
+  At every step $t = 1, 2, \dots, T$:
+  \[
+    \begin{aligned}
+      \bh_t     & = \tanh\!\big(\bW_h\, \bh_{t-1} + \bW_x\, \bx_t + \bb\big)
+                & & \text{(new state)}                                       \\
+      \hat\by_t & = \bW_y\, \bh_t + \bc
+                & & \text{(output)}
+    \end{aligned}
+  \]
+  \begin{itemize}
+    \item $\bh_0 = \mathbf{0}$ by convention.
+    \item The \emph{same} $\bW_h, \bW_x, \bb, \bW_y, \bc$ are used at every
+          step.
+  \end{itemize}
+\end{resultbox}
+
+\paragraph{What each part does.}
+\begin{itemize}
+  \item $\bW_x\, \bx_t$: brings in the \textbf{new input}.
+  \item $\bW_h\, \bh_{t-1}$: brings in the \textbf{memory} of everything
+        before.
+  \item $\tanh$: squashes the sum into $(-1, 1)$, so the state cannot grow
+        without limit.
+  \item $\bW_y\, \bh_t + \bc$: reads the state and produces the output.
+  \item For classification, a softmax is applied to $\hat\by_t$; for
+        regression, $\hat\by_t$ is used directly.
+\end{itemize}
+
+\paragraph{Sizes.}
+\begin{itemize}
+  \item Input size $n_x$, hidden size $n_h$, output size $n_y$.
+\end{itemize}
+\begin{center}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{lll}
+    \toprule
+    Symbol             & Shape            & Role                   \\
+    \midrule
+    $\bx_t$            & $n_x$            & input at step $t$      \\
+    $\bh_t$            & $n_h$            & hidden state           \\
+    $\bW_x$            & $n_h \times n_x$ & input $\to$ hidden     \\
+    $\bW_h$            & $n_h \times n_h$ & hidden $\to$ hidden    \\
+    $\bb$              & $n_h$            & hidden bias            \\
+    $\bW_y$            & $n_y \times n_h$ & hidden $\to$ output    \\
+    $\bc$              & $n_y$            & output bias            \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=1.9cm]
+    \node[font=\small] (h0) {$\bh_0$};
+    \node[cell, right=1.2cm of h0] (h1) {$\bh_1$};
+    \node[cell, right=of h1] (h2) {$\bh_2$};
+    \node[cell, right=of h2] (h3) {$\bh_3$};
+    \node[right=1.2cm of h3] (dots) {$\cdots$};
+    \foreach \i in {1,2,3} {
+        \node[word, below=0.9cm of h\i] (x\i) {$\bx_{\i}$};
+        \node[outn, above=0.9cm of h\i] (y\i) {$\hat\by_{\i}$};
+        \draw[->, thick] (x\i) -- node[right, font=\scriptsize] {$\bW_x$} (h\i);
+        \draw[->, thick] (h\i) -- node[right, font=\scriptsize] {$\bW_y$} (y\i);
+      }
+    \draw[->, thick, mainblue] (h0) -- node[above, font=\scriptsize] {$\bW_h$} (h1);
+    \draw[->, thick, mainblue] (h1) -- node[above, font=\scriptsize] {$\bW_h$} (h2);
+    \draw[->, thick, mainblue] (h2) -- node[above, font=\scriptsize] {$\bW_h$} (h3);
+    \draw[->, thick, mainblue] (h3) -- node[above, font=\scriptsize] {$\bW_h$} (dots);
+  \end{tikzpicture}
+  \caption{A vanilla RNN unrolled over time. The labels show that the same
+    three matrices are reused at every step.}
+  \label{fig:unrolled}
+\end{figure}
+
+\begin{itemize}
+  \item Unrolled, the RNN looks like a deep network with one layer per time
+        step.
+  \item The difference from an MLP: all ``layers'' share the same weights.
+  \item This is \textbf{parameter sharing in time}, the counterpart of the
+        shared kernel of a CNN (Section 4.1).
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{A Forward Pass by Hand: One Hidden Number}
+
+\begin{itemize}
+  \item Start with the smallest RNN: $n_x = n_h = 1$.
+  \item Then all weights are numbers:
+        \[
+          h_t = \tanh(w_h\, h_{t-1} + w_x\, x_t + b).
+        \]
+  \item Take $w_h = 0.5$, $w_x = 1$, $b = 0$ and $h_0 = 0$.
+  \item Input: a \textbf{promotion spike}. Demand is high in week 1 and back
+        to normal (scaled to $0$) afterwards: $x = (1,\, 0,\, 0)$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad A spike passes through the memory}
+  Round each result to three decimals before using it in the next step.
+  \[
+    \begin{aligned}
+      h_1 & = \tanh\big(0.5(0) + 1(1)\big)     = \tanh(1)
+          = \sol[1.5cm]{0.762}                                                  \\
+      h_2 & = \tanh\big(\sol[3.4cm]{0.5(0.762) + 1(0)}\big)
+          = \tanh(\sol[1.2cm]{0.381}) = \sol[1.5cm]{0.364}                      \\
+      h_3 & = \tanh\big(\sol[3.4cm]{0.5(0.364) + 1(0)}\big)
+          = \tanh(\sol[1.2cm]{0.182}) = \sol[1.5cm]{0.180}
+    \end{aligned}
+  \]
+  Each step, the memory of the spike is multiplied by about
+  $\sol[1.2cm]{0.5}$.
+\end{stepbox}
+
+\begin{itemize}
+  \item The spike is remembered, but it \textbf{fades}, as in exponential
+        smoothing.
+  \item How fast it fades is controlled by $w_h$: here, roughly by half each
+        step.
+  \item After 10 quiet weeks, almost nothing is left
+        ($0.5^{10} \approx 0.001$).
+  \item Section 5.3 shows that this fading also affects \emph{training}:
+        the RNN struggles to learn from events far in the past.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{A Forward Pass by Hand: A Vector State}
+
+\begin{itemize}
+  \item A real RNN has a hidden \emph{vector}; each entry can track a
+        different thing.
+  \item Take the character vocabulary $\{\tok{h}, \tok{e}, \tok{l},
+          \tok{o}\}$ from Section 5.1, so $n_x = 4$, and a hidden size of
+        $n_h = 2$.
+\end{itemize}
+\[
+  \bW_x =
+  \begin{bmatrix}
+    1 & 0 & 1 & -1 \\
+    0 & 1 & 1 & 0
+  \end{bmatrix},
+  \qquad
+  \bW_h =
+  \begin{bmatrix}
+    0.5 & -1  \\
+    1   & 0.5
+  \end{bmatrix},
+  \qquad
+  \bb = \begin{bmatrix} 0 \\ 0 \end{bmatrix}.
+\]
+
+\begin{stepbox}{Exercise 2 \quad One step with a 2-D state}
+  The previous state is $\bh_{t-1} = (1,\, 0)$ and the input is \tok{e},
+  so $\bx_t = (0,\, 1,\, 0,\, 0)$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Input term:
+          $\bW_x\, \bx_t = \sol[2.2cm]{\begin{bmatrix} 0 \\ 1 \end{bmatrix}}$
+          \quad (column $\sol[0.8cm]{2}$ of $\bW_x$)
+    \item Memory term:
+          $\bW_h\, \bh_{t-1} =
+            \sol[4.5cm]{\begin{bmatrix} 0.5(1) - 1(0) \\ 1(1) + 0.5(0)
+              \end{bmatrix} = \begin{bmatrix} 0.5 \\ 1 \end{bmatrix}}$
+    \item Pre-activation:
+          $\bW_h \bh_{t-1} + \bW_x \bx_t + \bb
+            = \sol[2.2cm]{\begin{bmatrix} 0.5 \\ 2 \end{bmatrix}}$
+    \item New state:
+          $\bh_t = \tanh(\cdot) = \sol[3cm]{\begin{bmatrix} 0.462 \\ 0.964
+              \end{bmatrix}}$
+  \end{enumerate}
+\end{stepbox}
+
+\paragraph{A one-hot input is a lookup.}
+\begin{itemize}
+  \item Multiplying a matrix by a one-hot vector just picks one column.
+  \item So $\bW_x\, \bx_t$ is the column of $\bW_x$ that belongs to the
+        current token.
+  \item That column is a short, dense vector that represents the token: an
+        \textbf{embedding}.
+  \item Training learns these columns, so tokens that behave alike end up
+        with similar columns.
+  \item Every LLM still starts with exactly this: an \textbf{embedding
+          table}, one learned vector per token.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{In practice.}
+  \begin{itemize}
+    \item No one multiplies by a one-hot vector of length $50\,000$.
+    \item Libraries store the columns in a table and look up a row by the
+          token number, e.g.\ \texttt{nn.Embedding} in PyTorch.
+    \item The result is the same; the lookup is just much faster.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Output Layer and the Loss}
+
+\begin{itemize}
+  \item To predict the next character, the RNN maps $\bh_t$ to one score
+        (logit) per token:
+        $\;\hat\by_t = \bW_y\, \bh_t + \bc$.
+  \item A softmax turns the scores into probabilities:
+        \[
+          p_i = \frac{e^{\hat y_i}}{\sum_{j=1}^{V} e^{\hat y_j}}.
+        \]
+  \item The loss at step $t$ is the cross-entropy: $\;L_t = -\ln
+          p_{\text{target}}$ (Section 3.6).
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad From state to probabilities}
+  Continue Exercise 2 with $\bh_t = (0.462,\, 0.964)$ and
+  \[
+    \bW_y =
+    \begin{bmatrix}
+      1  & 0 \\
+      0  & 1 \\
+      1  & 1 \\
+      -1 & 0
+    \end{bmatrix}
+    \begin{array}{l}
+      \leftarrow \tok{h} \\ \leftarrow \tok{e} \\ \leftarrow \tok{l} \\
+      \leftarrow \tok{o}
+    \end{array},
+    \qquad \bc = \mathbf{0}.
+  \]
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcccc}
+      \toprule
+                         & \tok{h}             & \tok{e}             & \tok{l}             & \tok{o}              \\
+      \midrule
+      logit $\hat y_i$   & $0.462$             & $\sol[1.2cm]{0.964}$
+                         & $\sol[1.2cm]{1.426}$ & $\sol[1.2cm]{-0.462}$                                           \\
+      $e^{\hat y_i}$     & $1.587$             & $\sol[1.2cm]{2.622}$
+                         & $\sol[1.2cm]{4.162}$ & $\sol[1.2cm]{0.630}$                                            \\
+      $p_i$              & $\sol[1.2cm]{0.176}$ & $\sol[1.2cm]{0.291}$
+                         & $\sol[1.2cm]{0.462}$ & $\sol[1.2cm]{0.070}$                                            \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  The sum of the exponentials is $\sol[1.5cm]{9.001}$.
+  In \tok{hello}, the character after \tok{e} is \tok{l}, so the loss is
+  \[
+    L_t = -\ln \sol[1.2cm]{0.462} = \sol[1.5cm]{0.772}.
+  \]
+\end{stepbox}
+
+\begin{itemize}
+  \item The model already puts the most probability on the right answer.
+  \item Training adjusts all the weights to push $p_{\tok{l}}$ closer to
+        $1$.
+\end{itemize}
+
+\paragraph{Loss over a whole sequence.}
+\begin{itemize}
+  \item A sequence of $T$ steps has one loss per step.
+  \item The total loss is their sum (or their mean):
+        \[
+          L = \sum_{t=1}^{T} L_t = -\sum_{t=1}^{T} \ln p_t(\text{target}_t).
+        \]
+  \item Every step contributes to the gradient of the shared weights.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Counting Parameters}
+
+\begin{resultbox}
+  A vanilla RNN with input size $n_x$, hidden size $n_h$ and output size
+  $n_y$ has
+  \[
+    \underbrace{n_h\,(n_h + n_x + 1)}_{\bW_h,\ \bW_x,\ \bb}
+    \;+\;
+    \underbrace{n_y\,(n_h + 1)}_{\bW_y,\ \bc}
+  \]
+  parameters, \textbf{whatever the length $T$ of the sequence}.
+\end{resultbox}
+
+\begin{stepbox}{Exercise 4 \quad Counting parameters}
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcccccc}
+      \toprule
+      Model                    & $\bW_h$          & $\bW_x$          & $\bb$           & $\bW_y$          & $\bc$           & Total             \\
+      \midrule
+      $n_x = n_y = 2$, $n_h = 3$
+                               & $9$              & $\sol[0.8cm]{6}$ & $\sol[0.8cm]{3}$ & $\sol[0.8cm]{6}$ & $\sol[0.8cm]{2}$ & $\sol[1cm]{26}$ \\
+      $n_x = n_y = 4$, $n_h = 3$
+                               & $\sol[0.8cm]{9}$ & $\sol[0.8cm]{12}$ & $\sol[0.8cm]{3}$ & $\sol[0.8cm]{12}$ & $\sol[0.8cm]{4}$ & $\sol[1cm]{40}$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.3cm}
+  The first row is the toy network in Varty's interactive page; the second
+  is Karpathy's ``hello'' network.
+  \begin{enumerate}[label=(\alph*)]
+    \item How many parameters does the second network need for a 5-letter
+          word? \quad $\sol[1cm]{40}$ \quad For a 5000-letter text?
+          \quad $\sol[1cm]{40}$
+    \item Compare the window MLP of Section 5.1, whose first layer grew with
+          every extra step.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Check it in PyTorch.}
+\begin{codebox}
+import torch.nn as nn
+rnn = nn.RNN(input_size=4, hidden_size=3, batch_first=True)
+out = nn.Linear(3, 4)
+print(sum(p.numel() for p in rnn.parameters()))   # 27
+print(sum(p.numel() for p in out.parameters()))   # 16
+\end{codebox}
+  \begin{itemize}
+    \item The total is $43$, not $40$.
+    \item PyTorch keeps \emph{two} hidden biases (one for $\bW_x\bx_t$, one
+          for $\bW_h\bh_{t-1}$). Their sum acts as our single $\bb$, so
+          $3$ parameters are redundant.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{A Character-Level Language Model}
+
+\begin{itemize}
+  \item Karpathy's classic example: train an RNN on text, one character at a
+        time.
+  \item Each step, the input is the current character and the target is the
+        \emph{next} character.
+  \item For \tok{hello}: inputs \tok{h}, \tok{e}, \tok{l}, \tok{l} and
+        targets \tok{e}, \tok{l}, \tok{l}, \tok{o}.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=1.8cm]
+    \node[cell] (h1) {$\bh_1$};
+    \node[cell, right=of h1] (h2) {$\bh_2$};
+    \node[cell, right=of h2] (h3) {$\bh_3$};
+    \node[cell, right=of h3] (h4) {$\bh_4$};
+    \foreach \i/\x/\y in {1/h/e, 2/e/l, 3/l/l, 4/l/o} {
+        \node[word, below=0.8cm of h\i] (x\i) {\x};
+        \node[outn, above=0.8cm of h\i, font=\small\sffamily] (y\i) {\y};
+        \draw[->, thick] (x\i) -- (h\i);
+        \draw[->, thick] (h\i) -- (y\i);
+      }
+    \foreach \i [count=\p] in {2,3,4}
+    \draw[->, thick, mainblue] (h\p) -- (h\i);
+    \node[layerlabel, left=0.4cm of x1] {input};
+    \node[layerlabel, left=0.4cm of y1] {target};
+    \draw[orange!80!black, thick, rounded corners]
+    ($(x3.south west)+(-0.15,-0.15)$) rectangle ($(y4.north east)+(0.15,0.15)$);
+    \node[font=\scriptsize, orange!80!black, align=center, right=0.3cm of h4]
+    {same input \tok{l},\\different targets};
+  \end{tikzpicture}
+  \caption{Training a character-level model on \tok{hello}. At steps 3 and 4
+    the input is \tok{l} both times, but the targets differ. Only the hidden
+    state can tell them apart.}
+  \label{fig:hello}
+\end{figure}
+
+\begin{itemize}
+  \item Section 5.1 (Exercise 5) showed that a model with no memory cannot
+        do better than $50/50$ after \tok{l}.
+  \item The RNN can: $\bh_3$ and $\bh_4$ differ, because $\bh_4$ has seen one
+        more \tok{l}.
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad The loss before and during training}
+  \begin{enumerate}[label=(\alph*)]
+    \item In Karpathy's example, the untrained network gives these logits at
+          step 1 (input \tok{h}):
+          \[
+            (\tok{h}, \tok{e}, \tok{l}, \tok{o}) = (1.0,\; 2.2,\; -3.0,\;
+            4.1).
+          \]
+          The probabilities are
+          $(0.038,\ \sol[1.2cm]{0.125},\ 0.001,\ \sol[1.2cm]{0.837})$.
+          The target is \tok{e}, so $L_1 = \sol[3.5cm]{-\ln 0.125 = 2.079}$.
+          The model is confidently wrong: it bets on $\sol[0.8cm]{\tok{o}}$.
+    \item Later in training, the probabilities of the correct targets at the
+          four steps are $0.9,\ 0.8,\ 0.5,\ 0.5$. The total loss is
+          \[
+            L = \sol[9cm]{0.105 + 0.223 + 0.693 + 0.693 = 1.714}
+          \]
+    \item Which steps are still uncertain, and why?
+          \quad $\sol[6cm]{\text{steps 3 and 4: both have input } \tok{l}}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{At scale.}
+  \begin{itemize}
+    \item Karpathy trained the same kind of model on Shakespeare, Wikipedia,
+          \LaTeX{} papers and the Linux source code.
+    \item A 2-layer network with 512 hidden units (about 3.5 million
+          parameters) learned spelling, punctuation and even matching
+          brackets.
+    \item Read: \url{https://karpathy.github.io/2015/05/21/rnn-effectiveness/}
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Generating Text: Sampling and Temperature}
+
+\begin{itemize}
+  \item After training, the model can \textbf{write}:
+        \begin{enumerate}[nosep]
+          \item feed a starting character;
+          \item compute the probabilities of the next character;
+          \item \emph{sample} one character from them;
+          \item feed it back in as the next input, and repeat.
+        \end{enumerate}
+  \item This loop is exactly how an LLM writes its answer, one token at a
+        time.
+  \item Always picking the most likely token (\textbf{greedy}) tends to
+        repeat itself in loops.
+  \item Sampling gives variety. A \textbf{temperature} $\tau > 0$ controls how
+        much:
+\end{itemize}
+\begin{resultbox}
+  \[
+    p_i = \frac{e^{\hat y_i / \tau}}{\sum_j e^{\hat y_j / \tau}}
+  \]
+  \begin{itemize}
+    \item $\tau = 1$: the ordinary softmax.
+    \item $\tau < 1$: sharper, so safer and more repetitive text.
+    \item $\tau > 1$: flatter, so more surprising and more error-prone text.
+  \end{itemize}
+\end{resultbox}
+
+\begin{stepbox}{Exercise 6 \quad Temperature}
+  Use the logits $(1.0,\, 2.2,\, -3.0,\, 4.1)$ from Exercise 5.
+  \vspace{0.3cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcccc}
+      \toprule
+      $\tau$       & \tok{h}              & \tok{e}              & \tok{l}              & \tok{o}              \\
+      \midrule
+      $1$          & $0.038$              & $0.125$              & $0.001$              & $0.837$              \\
+      $0.5$        & $\sol[1.2cm]{0.002}$ & $\sol[1.2cm]{0.022}$ & $\sol[1.2cm]{0.000}$ & $\sol[1.2cm]{0.976}$ \\
+      $2$          & $\sol[1.2cm]{0.130}$ & $\sol[1.2cm]{0.238}$ & $\sol[1.2cm]{0.018}$ & $\sol[1.2cm]{0.614}$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.3cm}
+  Hint for $\tau = 0.5$: the logits become $(2.0,\, 4.4,\, -6.0,\, 8.2)$.
+  As $\tau \to 0$, sampling becomes $\sol[4cm]{\text{greedy (always } \tok{o})}$.
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{The same knob in LLMs.}
+  \begin{itemize}
+    \item The ``temperature'' setting in the APIs of ChatGPT, Claude and
+          Gemini is exactly this $\tau$.
+    \item Low temperature for factual answers and code; higher for
+          brainstorming and creative writing.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Demand Forecasting with an RNN}
+
+\begin{itemize}
+  \item Forecasting next week is a \textbf{many-to-one} task
+        (Section 5.1).
+  \item Read the whole history one week at a time, and use only the final
+        state:
+        \[
+          \hat y = w_y\, h_T + c.
+        \]
+  \item The output is a number, so there is no softmax; the loss is the
+        squared error (Section 3.6).
+  \item The same model accepts 10 weeks or 200 weeks of history.
+\end{itemize}
+
+\begin{stepbox}{Exercise 7 \quad A three-week forecast}
+  Demand in the last three weeks was $20$, $60$ and $100$ units. We scale
+  it by dividing by $100$, so $x = (0.2,\, 0.6,\, 1.0)$.
+  Use $w_h = 0.5$, $w_x = 1$, $b = 0$, $h_0 = 0$, and the output
+  $\hat y = 1.2\, h_3$. Round to three decimals at each step.
+  \[
+    \begin{aligned}
+      h_1 & = \tanh(0.2) = \sol[1.5cm]{0.197}                                   \\
+      h_2 & = \tanh\big(\sol[3.5cm]{0.5(0.197) + 0.6} \big)
+          = \tanh(\sol[1.2cm]{0.699}) = \sol[1.5cm]{0.604}                      \\
+      h_3 & = \tanh\big(\sol[3.5cm]{0.5(0.604) + 1.0} \big)
+          = \tanh(\sol[1.2cm]{1.302}) = \sol[1.5cm]{0.862}                      \\
+      \hat y & = 1.2 \times \sol[1.2cm]{0.862} = \sol[1.5cm]{1.034}
+    \end{aligned}
+  \]
+  The forecast is $\sol[2cm]{103.4}$ units. The actual demand turns out to
+  be $110$ units, so the squared error (on the scaled values) is
+  $(1.1 - 1.034)^2 = \sol[1.5cm]{0.004}$.
+\end{stepbox}
+
+\begin{itemize}
+  \item Why scale the demand? $\tanh$ saturates for large inputs.
+  \item Unscaled, $\tanh(60) = 1$ and $\tanh(100) = 1$ look the same.
+  \item Always normalise inputs to a small range before feeding an RNN.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{What Does the Hidden State Store?}
+
+\begin{itemize}
+  \item Varty trained a tiny RNN ($n_x = n_y = 2$, $n_h = 3$; the 26-parameter
+        network of Exercise 4) on two repeating patterns of $0$s and $1$s.
+  \item The task at each step: predict the next digit.
+\end{itemize}
+
+\begin{stepbox}{Exercise 8 \quad Does the task need memory?}
+  For each repeating pattern, can a model that sees only the
+  \emph{current} digit predict the next one perfectly?
+  \begin{enumerate}[label=(\alph*)]
+    \item $1, 0, 1, 0, 1, 0, \dots$ \quad
+          $\sol[6cm]{\text{yes: } 1 \to 0 \text{ and } 0 \to 1 \text{ always}}$
+    \item $1, 1, 0, 1, 1, 0, \dots$ \quad
+          $\sol[6.5cm]{\text{no: after a } 1 \text{ comes } 1 \text{ or } 0}$
+  \end{enumerate}
+  In pattern (b), after training, the hidden state is
+  \[
+    \bh = (0.72,\; 0.58,\; 0.96) \ \text{on the first } 1,
+    \qquad
+    \bh = (-0.76,\; 0.89,\; 0.95) \ \text{on the second } 1.
+  \]
+  Which entry of $\bh$ tells the two $1$s apart?
+  \quad $\sol[5cm]{\text{the first (its sign flips)}}$
+\end{stepbox}
+
+\begin{itemize}
+  \item Nobody told the network to count.
+  \item It learned a ``counter'' in its hidden state because the loss
+        required it.
+  \item Karpathy found the same in large models: single hidden units that
+        track whether the text is inside quotes, or how far along a line it
+        is.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://joshvarty.github.io/VisualizingRNNs/}
+  \begin{itemize}
+    \item Step through the forward pass and hover over the weights.
+    \item Compare the untrained network (outputs about $0.5$) with the
+          trained one.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item A vanilla RNN updates its state with
+        $\bh_t = \tanh(\bW_h \bh_{t-1} + \bW_x \bx_t + \bb)$ and reads it out
+        with $\hat\by_t = \bW_y \bh_t + \bc$.
+  \item The same weights are used at every step, so the parameter count,
+        $n_h(n_h + n_x + 1) + n_y(n_h + 1)$, does not depend on the sequence
+        length.
+  \item With a one-hot input, $\bW_x \bx_t$ is a column lookup: an
+        embedding.
+  \item A character-level language model uses a softmax over the vocabulary
+        and the cross-entropy loss, summed over all steps.
+  \item Text is generated by sampling one token at a time and feeding it
+        back; the temperature $\tau$ controls how random the samples are.
+  \item For forecasting, the final state $\bh_T$ feeds a linear output, and
+        the inputs must be scaled first.
+  \item The hidden state learns to store whatever the task needs, such as a
+        counter.
+  \item In Exercise 1 a past input faded by about half each step. Section 5.3
+        shows why this makes long-range patterns hard to learn.
+\end{itemize}
+
+\end{document}
