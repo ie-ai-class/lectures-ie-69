@@ -1,0 +1,299 @@
+hi in this video I would like to discuss
+attention mechanisms there's a lot of
+use cases for attention mechanisms in
+machine learning but in particular the
+more modern transformer architecture
+makes use of it quite a bit so in this
+video I would like to expand our
+intuition on the topic now I want to
+prevent a whole lot of jargon so I'll
+just do first is explain how attention
+mechanisms might work in time series
+tasks
+right so we have some sort of a time
+series and this is data that happens
+over time right so we got time on that
+axis over there and it's increasing and
+this is the first data point so I'll
+call that X zero then over here I've got
+some other data point which I'll just
+call X I and of course this is connected
+right so this is a time series let's
+let's call this time series data let's
+call that X right so that's that's an
+array so we've got X zero all the way up
+until X n now let's think about how we
+can make this time series maybe just a
+bit more relevant this time series has a
+downside the time series is quite noisy
+so maybe we can come up with an
+operation that will reduce the noise and
+by reducing the noise have more context
+that's left over have more signal and
+there's many ways of doing that but one
+way that I would like to discuss now is
+we can apply some reweighing
+and in particular let's say I want to
+relay this this X I value over here
+right so that that's that's the main
+thing I want to filter now I'm gonna
+filter the rest for just to illustrate
+and I'm gonna be reweighing it so let's
+say that I've got some sort of weighing
+factor for for the data point I well
+what might that reweighing factor look
+like well let's say that will do
+something that looks like this so this
+is gonna be the reweighing factor it's
+kind of like this bell curve shape thing
+and what I can do is I can I can map all
+of my data points onto that curve and
+then the idea is the Heights that I have
+over here like these Heights well that's
+in an array and let's for notation say
+that this is the this height over here
+well that's the weighing factor from
+point 0 with regards to I all right so
+this for this point I that I'm trying to
+relay this is the weighing from the
+first data point and this is the
+weighing from from the second data point
+at etc so that means that I've got my
+original array and I've got my
+reweighing plan here so what I can then
+do is I can say hey if I'm gonna
+calculate the new value well all that
+I've got to do then is I gotta say you
+know what take that array I've got here
+it's rewriting everything and let's just
+multiply that out with my original data
+set let's just do a dolt product there
+and and one way of looking at it is to
+say well you know the I've had all these
+values on the outskirts and they they
+not they don't have as much of an effect
+and then I had some stuff that was
+closer so that will be these values over
+here those are closer and even closer so
+they they will have more weight still
+and but then by performing this dot
+product then I get this reweighing
+factor and this gives me my new Y I
+but I'm gonna repeat this right I'm
+gonna do this not just for the data
+point why I've been also gonna do this
+for why I plus one and I'm gonna have to
+apply a different reweighing because
+everything here has to move to the to
+the right but the hope is if I if I just
+keep doing this over and over and over
+again you know that at the time series
+it's gonna pop out is gonna be a bit
+more smooth
+and it's well possible to consider that
+maybe this time series well maybe this
+one just is more useful because the data
+points gave each other context and the
+reason why that was happening was
+because of this reweighing scheme that
+we had over here all this reweighing
+that we're doing here it filters data
+that's far away and it amplifies data
+that's close and when you're dealing
+with a time series this shape of
+reweighing is something that might be
+really reasonable especially if you're
+interested in removing the noise so for
+a time series this this way of filtering
+you know that's that's the thing that's
+adding context and that's that's a
+useful thing to do but now a question
+for us is we've got an example of an
+attention mechanism for time series but
+what about text
+so let's suppose I have the sentence
+Noah can be annoying but she is a great
+cat well then one way of thinking about
+attention is to just say oh you know
+what let's let's do the same thing as
+before so let's say I take this word
+annoying over here and then I could say
+well the words that are closest to it
+those are gonna have the most effect and
+then the words that are further away are
+just gonna have a little bit less of an
+effect and in the words that are super
+far away are gonna have less effect
+still but if I were to associate context
+with meaning and if I were then to think
+of attention well then proximity might
+not be the best thing in language so if
+I look at the word she then in this
+example I could argue that she should
+have preference to Noah because that's
+what she is referring to and potentially
+is and cat as well but the reason why I
+but the reason why I'm mentioning this
+relationship has nothing to do with
+proximity it has to do with linguistic
+meaning it has to do with whether or not
+words are nouns and verbs and all sorts
+of relationships like that so that means
+that as far as an attention mechanism
+goes we cannot blindly use proximity
+instead we should think of a principled
+way to do this preferably automatically
+and to get there oh it helps to remember
+a few things so what I can do is I can
+take that sentence and I can look at all
+of the tokens that it has say it's token
+1 2 and all of these tokens they're
+gonna have some representation attached
+think word embeddings so I could write
+down that there's also an Associated
+vector
+and just like in the time series example
+we have before well I'll be doing now is
+I'll be looking for a reweighing method
+something that allows me to say hey you
+know what here's a weighting factor and
+there's another weighing factor and
+and if we apply this weighing that maybe
+we get word embeddings out that just get
+a bit more context
+so this is the plan what we now got to
+do is just really focus in on how to
+generate these w's how to generate these
+weights if we're going to come up with a
+good reweighing scheme it might be good
+to briefly highlight one aspect of word
+embeddings so let's say I've got the
+vector for King here and I've got this
+other vector and this one is for Queen
+well then this is a large array of
+numbers
+so these are the K dimensional vectors
+and then we might wonder what's in here
+and so although we cannot perfectly
+assign meaning to the numbers in these
+vectors we have seen that these vectors
+clustered together so in that sense it
+is somewhat plausible that there is some
+form of meaning in these numbers maybe
+the number over here it might be that
+that refers to sentiment but sentiment
+is somewhat encoded numerically in that
+number of that vector and maybe this one
+maybe there's a little bit of family
+that's encoded there maybe there's
+Realty
+maybe power maybe just a little bit of
+history and perhaps even gender so
+deserves mentioning that these numbers
+don't directly represent these
+properties but you can think of a
+numeric vector as being a encoding and
+it is definitely the case that these
+vectors cluster together and you could
+argue this because these values are
+similar so if we were then to think why
+are there words similar to these well so
+I'll come up with a couple of words that
+I think should score high in terms of
+similarity here so I think son and
+daughter I think those would score high
+here cousin maybe two maybe land and
+Country as well and maybe something like
+an army or the verb to own something
+other than that also feels like it might
+hit all of these marks and then if I
+think of words that are not as similar
+dog and cat running swimming help nurse
+computer I think all of these words are
+less similar because however family is
+encoded that encoding will not appear in
+any of these words and this would also
+hold true for some of those other words
+like royalty history power and gender
+and this does give me a very interesting
+observation
+these words they share meaning even if
+they're not in proximity and the reason
+why these words share meaning is
+plausibly due to these meanings that are
+encoded in the numbers and that gives us
+an opportunity to calculate a similarity
+so thinking back of the reweighing
+scheme that were interested in
+let's say that the weight of reweighing
+from King to Queen well how's about we
+just do something with the dot product
+let's explore this idea let's suppose I
+have the text bank of the river then for
+every token here I should also have a
+vector and what I would now like to do
+is I would like to have some sort of
+process that takes all of these in
+and outputs a new vector
+and the goal is that these will be
+better because there's more context and
+the way that we're gonna get there is by
+doing some reweighing here and I'll do
+the entire process for this first vector
+first and what I'm gonna do is I'm going
+to make the cross products between that
+first vector and all the other ones
+and and this will be my weight so to say
+and these weights contain information
+but to make them numerically more useful
+let's just make sure that we normalize
+this that is to say all of these weights
+okay if there's some 2/1 and what I can
+now do is I can now use these weights to
+perform this reweighing for the first
+vector and there we are one way of
+looking at this
+each of these weights because they sum
+to one what I'm doing here is I'm just
+reweighing
+all vectors towards the first one and in
+this particular example you might find
+it plausible that Bank now is gonna be
+influencing River and vice versa not
+because of the proximity but because
+Bank can have multiple meanings and the
+fact that River is in here and then it's
+probably a little bit more about water
+than about money so to say that's at
+least the idea so what I will now do is
+I'll just add more formulas here such as
+we have everything
+so I've written down all the maps and I
+hope it's clear that this process over
+here all the reweighing that's happening
+there that is done here this is all the
+math and there's a few things happening
+here that are non-standard so to say
+notice how I've not trained anyways
+order has no influence and proximity has
+no influence and this approaches shape
+independent if there's more vectors ok
+we'll calculate more weights but we can
+have long or short sequences here now
+this approach of adding a little bit
+more context this is known as self
+attention and it's been gaining traction
+now you might have heard of these things
+called transformers and this self
+attention mechanism is a large part of
+that architecture that said there are
+things that we can do to make this
+attention mechanism just a bit more
+flexible and also more useful so this is
+just the beginning
+but I hope that this video has given you
+just that extra little bit of intuition
+on how the self attention mechanism
+works in the next video I'll explore
+some tricks that might improve this self
+attention technique

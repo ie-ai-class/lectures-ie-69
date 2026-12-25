@@ -1,0 +1,233 @@
+hi welcome back to the series on
+attention mechanisms in a previous video
+we ended with a schematic that explains
+how self attention works what I would
+like to do now is review that schematic
+and explain how we can extend it to
+multi-head attention so again we're
+going to start with our collection of
+word embeddings v1 all the way up to
+feet in and just for emphasis
+one such word embedding that we have
+that represents an array of numbers and
+next what we did is we said well we can
+take those word embeddings and we can
+pass them through three linear layers
+so that's our first linear layer second
+linear layer and our third and what we
+did in the previous video is we gave a
+name to each of these layers we said
+well this is the keys layer we also had
+one for queries and another one for
+values and it was an analogy with
+databases but for all intents and
+purposes these are just three linear
+layers without a bias term and then the
+keys and queries got combined and what
+came out of here were these scores so
+for every query and for every key we had
+one of these scores and those were
+useful but we wanted them normalized
+first and what came out of here were
+weights that were good for reweighing
+finally we would take these weights
+you
+and we would take these normalized
+weights and multiplied them together
+with the values such that what would
+come out was this representation of the
+same shape but the hope was that these
+vectors would have more context and we
+also argued that there's a benefit of
+having these separate linear layers
+because this is something that we could
+learn this was something where if we had
+a gradient signal we would have weights
+that we'll be able to learn from data
+and hopefully give us a attention
+mechanism well-suited for a task that we
+had in mind but there is a downside to
+this and that downside might inspire us
+to make an improvement
+so let's take the sentence I gave my dog
+Charlie some food now let us zoom in on
+this word here gave where should
+attention go well first of all I think I
+can argue that the word I should have
+some attention because who is doing the
+giving while I am no that's that's in
+the sentence and Who am I giving it to
+well charlie and what am I giving while
+food and this is a somewhat grammatical
+argument but you could argue that these
+are all things that should be in
+relationship at least so now here's the
+question for our current approach do we
+have enough attention and sure we've got
+our lair for the query for the keys and
+for the values but looking at the simple
+sentence it seems that we have to have
+our attention split up on many different
+things so it is therefore plausible that
+maybe we should have multiple attention
+mechanisms where this is attention
+mechanism one this is attention
+mechanism two and this is attention
+mechanism three and again how these
+attention mechanisms are learned and
+trained that will depend heavily on the
+task that we give this attention
+mechanism but I hope it's at least
+plausible that we would do well in
+having more than just one attention
+mechanism by having multiple ones we
+might make it easier for ourselves we
+don't have to over saturate one single
+attention mechanism because we spread
+the cognitive load on multiple ones so
+let's go back to the neural diagram and
+let's just add some extra attention
+mechanisms
+so I'm gonna go and make some
+adjustments but but the main adjustment
+that I will do is I will add steps that
+perform in parallel and the main thing
+that I'm gonna paralyze is this linear
+block that I've drawn above now the way
+you should read this is that these are
+three separate linear layers that will
+operate in parallel they don't share
+weights so every single linear layer is
+training on its own but the consequence
+of this is that instead of having one
+thing coming out over here that we have
+in essence three outputs in this case so
+I'm now going to replace the linear
+blocks I've got over here and then we'll
+discuss all the changes that happen in
+the rest of the network so I've now got
+my stack of linear layers here and let's
+say that these are still the layers for
+the keys these for the queries and these
+for the values then I'm still going to
+take the output from the keys and from
+the queries and multiply them together
+here and a consequence of this is that
+the result that we have in the middle
+here is now different we still have our
+intermediate scores just like before but
+we're gonna have multiple of them let's
+say that this is the first one well then
+that one will correspond as if this one
+and this one and this one just got
+multiplied together and the one at the
+end here that's going to correspond with
+the last one that we had here
+and I'm calling this H I don't know how
+many of these layers you might stack on
+top of each other so I'll just call it H
+for now but the idea is that we're going
+to just have more of them here and we're
+gonna have a very similar thing happen
+here these will be the normalized
+weights and again we're gonna have
+something corresponding to the first set
+of linear layers all the way up until
+the last one and then as a final
+consequence I hope it's no surprise that
+we also will have multiple outputs
+because of this
+now having multiple outputs can be a
+downside there's something to be said
+that you want the shape of the input to
+also be the shape of the output that way
+you can click these layers together so
+in this situation we're going to add one
+extra step we're going to concatenate
+all these results pass that through a
+single dense layer and that way we can
+control the shape of the output and I'll
+put a star here to indicate this is the
+final output of this model now we've
+made a lot of changes but the main
+changes we've made are happening here we
+are calculating multiple keys multiple
+queries and multiple values layers and
+that is giving us multiple outputs over
+here which we are combining back again
+in a single one over here but there's a
+reason why I chose to go for this name H
+that you see over here and again I hope
+you appreciate the correspondence the
+the H as you see here corresponds all
+the way through and the first number
+that you see here also corresponds all
+the way through an H in this case stands
+for head there are multiple heads of
+attention which also give us multiple
+outputs here and that is coincidentally
+also why this is called multi head
+attention so I hope this overview gives
+you a little bit of intuition to wrap up
+this video I'd like to show you an
+interactive visualization of a multi
+head attention mechanism and then also
+show you how it relates to the block
+that we've mentioned here so what you
+see now are multiple multi head
+attention blocks that are stacked on top
+of each other and we have inputs at the
+bottom that go through each multi-headed
+attention block block by block
+and a schematic
+to see on the left-hand side can be
+visualized but what I've got here on the
+right this is the interactive
+visualization in the tensor two tensor
+colab notebook and there's a link in the
+show notes what this tool allows me to
+do is hover over these tokens to see how
+the attention is spread I'll be able to
+select the layer and I'll also be able
+to see where the attention of each
+attention head is going so let's briefly
+play with this
+so let's hover the cursor over all of
+these words and you should be able to
+see that on the left hand side every
+attention header is giving its attention
+on something different
+and there's a lot of attention
+mechanisms all now so I'll turn a few
+off
+you
+that's a little bit easier to see and
+what I can also do is change the layer
+that is to say change the attention
+block that I'm inspecting
+now it should be said that the
+second ISM that we are currently looking
+at is trained for a translation task so
+if you were to train this on a natural
+entity recognition task the headers are
+bound to be paying attention to
+different parts but the interactive
+visualization does show how different
+attention heads are definitely paying
+attention to different parts and it
+turns out of this attention mechanism is
+really powerful
+attention mechanisms like this have
+really pushed the state of the art
+forward and I hope that this
+visualization together with the
+explanation that I gave you has been
+able to give you just enough intuition
+to understand what's happening here now
+it should be said that this attention
+mechanism although it's very powerful is
+but a single component of another
+architecture that's known as a
+transformer and I'll discuss that in the
+next video and I'll hope you'll stay
+tuned for that

@@ -1,0 +1,259 @@
+hi in the previous video I explained the
+idea behind attention and in this video
+I would like to expand on the idea to
+formally define self attention and how
+it is used in natural language
+processing as a reminder here's what we
+did in the previous video we had an
+utterance let's say bank of the river
+and in this utterance we had separate
+tokens and for each token we'd have a
+word embedding or a vector and then
+these vectors would go into a attention
+mechanism and the goal was that once
+these vectors come out of his attention
+mechanism that we then end up with
+vectors that have a little bit more
+context
+now the hope is that what this attention
+mechanism over here might do is give a
+little bit more context to the vectors
+that come out and in this particular
+example if I look at the token bank here
+it is plausible that this vector that it
+represents money while because the word
+River is here it shouldn't refer to
+money but it should refer to the bank of
+the river as in the water bank the hope
+is that this attention mechanism will be
+able to correct for that such that the
+embeddings had come out over here just
+have that extra bit of context so what
+will now like to do is just zoom in on
+this attention mechanism that we've
+defined in the previous video and see if
+we can add some improvements
+so let's start out with our four word
+embeddings I'll I'll assume that we
+still have four of them so that means
+that each vector over here is just this
+array of numbers
+but let's now say that I want to add
+context to the third vector no and again
+it's it's a vector of numbers but let's
+repeat the steps that we have to take
+then
+well the first step would be to
+calculate this dot product and this
+would give us these scores
+and again the way that you would
+calculate one of these scores is if you
+have two arrays so let's say I've got an
+array here with three elements and I
+have this other array with three
+elements
+then I would multiply the first element
+with the first one the second one the
+second one a third one with a third one
+etc and then add all these things
+together and in this case this would be
+a vector three and this would be the
+fourth one and there's a bunch of
+notations for this some people like to
+write down this that is the dot product
+representation if they're both vectors
+then the linear algebra people prefer
+this notation but that's not terribly
+important the important thing is that we
+have these numbers over here so this was
+just a small sidetrack so let's get back
+to the to the attention mechanism
+because these scores they're great but
+there is an issue and that is that they
+can be any sort of value and we do like
+to keep things a little bit contained so
+the next step would be to normalize them
+so that is going to give us new outputs
+yet again and I'll denote these with W
+because these will be actual weights
+that we use for rescaling let's put the
+indices there as well and then a nice
+properties of all of these weights is
+the sum of all the numbers that I've
+just drawn so with regards to the three
+every single J there all that should be
+one and that that means that we've
+normalized it properly so that means
+that the sum over this axis is equal to
+one and note that where we started out
+with vectors over here we now have just
+numbers over here and it's these weights
+that all used to re-weigh my original
+array of numbers and I'll draw them on
+top again just to save on ink
+but what I'm now gonna do is I'm gonna
+re weigh everything together and then
+combine it
+you
+and then we're almost there so again
+what we've done is we've taken these
+normalized weights and we've multiplied
+them together with these vectors again
+to get to our more contextualized word
+embedding that comes out and to be
+specific what comes out over here that's
+an array again this is a number this is
+an array and if I multiply them together
+I get a new array out but it's going to
+be a weighted average of all the
+original ones that I've got over here
+and I've currently only drawn the path
+from the third vector right so this is
+the contextualized representation of the
+third vector but I will also repeat all
+these steps for all the other ones I'm
+not going to draw all of that but we are
+going to get the same shape out over
+here right
+and everything that comes out over here
+is also again a vector so the shape of
+the thing going into all of this is the
+same shape as a thing going out so all
+in all what I've done here now is you
+could say well I've got these vectors at
+the bottom over here
+and these vectors are now going into
+this attention block such that what
+comes out are these contextualized
+embeddings that hopefully are able to
+learn from each other now there's an
+interesting thing here and it is that
+there are no weights in any of this
+everything that we're doing here doesn't
+require parameters that are updated
+during a training loop but maybe if we
+actually introduce some of those
+parameters then maybe we can learn more
+patterns then maybe we have a more
+flexible system so maybe we should
+actually go ahead and introduce some
+weights to the system and how could we
+do that well let's have a look so when I
+consider the vectors that I start with
+there'll be v1 v2 v3 and v4 then they
+are used three times they're used here
+at the bottom they're used here on the
+side and they are used here on top so
+how about I don't change any of the
+operations that happen in the middle but
+maybe I should add some weights right
+there right where I've drawn the arrows
+and maybe we can make a database analogy
+here because you could say that hey I
+have a query here I'm asking to have the
+third vector get a little bit more
+context and what am i carrying here
+Walter to again use the database analogy
+you could say oh these are keys and once
+I've combined a query with the keys that
+I want to get back the values now the
+analogy with databases doesn't hold
+perfectly here but this analogy does
+give us an opportunity to give nice
+names to parameters so what we'll do is
+we'll introduce query parameters key
+parameters and value parameters so let's
+not think of a way of how we're able to
+do that
+well I suppose one thing that I could do
+is in general I can take any vector and
+a vector is usually 1 by K rights as is
+the dimensionality of that vector and
+well I can always do is just multiply
+that out with a matrix and in this case
+what I'll just say is well let's say
+that that matrix is K by K then by doing
+this multiplication I should get another
+vector out and a shape of this vector
+would then be 1 by K as well so how
+about this I'm gonna create a matrix for
+all of my keys I'm just gonna multiply
+that here so all of these vectors
+they're just gonna get multiplied with
+this matrix here and these will be the
+key matrices and I can do something
+really similar over here I'll just
+multiply with a big matrix MQ and that
+this will be my query matrix and I can
+repeat this one more time on top here
+where I multiply this out with a value
+matrix and by looking at it this way you
+will now have an attention block that
+actually has things that you can train
+for because we could regard these
+matrices as weights that we are supposed
+to train now I don't want to go full in
+on the linear algebra here I'll save
+that for another video but by
+introducing these matrices I can rewrite
+this schematically because we're
+introducing these weights we can redraw
+all of this as a neural network so let's
+redraw all of it and I'll assume that
+I'm starting out on the left hand side
+with my word embeddings and this is a
+collection of word embedding so every
+single embedding that's in here that
+represents an array of numbers and let's
+now pass this collection through some
+linear layers
+so let's say that all of these linear
+layers they don't have a bias term and
+if that's the case then the linear layer
+is just like a matrix multiplication so
+what I could go ahead and do then is I
+could say well let's call this linear
+layer the one for the keys this one for
+the queries and finally this one for the
+values and if we then perform a matrix
+multiplication of the output that comes
+out of the first two layers well then
+what comes out over here is a matrix of
+all of our scores and if we then
+normalize that appropriately
+well then we have our normalized weights
+like before as well and if I then
+finally multiply that together with my
+values
+well then what I'm gonna get out is this
+collection of contextualized embeddings
+and all of this when you put all of this
+together this starts to look like a
+block that you could use in a neural
+network again an often that is referred
+to as a self attention block and the
+nice thing about it
+suppose that I've got these word
+embeddings going in on the bottom and
+then I've got these self attention
+blocks I will have context being added
+twice after each other and if all of
+this is followed up with a named entity
+recognition task and if I then also have
+some data well then you're gonna get a
+gradient signal coming back and that
+signal can be used to update this self
+attention block and what's happening
+then while signals coming in and it's
+propagating information back eventually
+to the weights of my keys layer of my
+queries layer and of my values layer so
+now I've got an attention mechanism that
+can learn and that I can click together
+now there are still some improvements
+that we can make to this mechanism and
+the main improvement is that we can turn
+this self attention into a multi-headed
+attention but this I'll leave for
+another video and I hope that you'll
+stay tuned for that

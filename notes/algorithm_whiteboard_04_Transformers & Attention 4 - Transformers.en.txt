@@ -1,0 +1,340 @@
+welcome back to the file video of the
+attention mechanism series in this video
+I would like to translate everything
+that we've done before to the attention
+is all you need research paper and that
+means that in this video I'll be talking
+about the transformer architecture you
+can check the show notes for a link but
+what I will now first do is copy the
+schematics from the original paper
+we're going to go over these schematics
+that are in the paper one by one but I
+hope that you already recognize some of
+the parts that we've discussed in these
+two and that's because we have our query
+key and values here and the idea is just
+like before that I have some sort of
+collection of word embeddings and every
+word embedding represents a numeric
+vector and this is what feeds the
+queries the keys as well as the values
+and you might recognize some of the
+parts here - we have our scores just
+like before and we have our weights the
+paper does list something that's
+slightly different than what we
+discussed before though and that is
+because this is a scaled dot product
+attention and that's because there is a
+scale step over here and it's nothing
+too crazy what happens in this scaling
+is we divide by one times the square
+root of the dimensionality or the size
+of the word embedding so that will be
+the size of this and this is beneficial
+for numeric stability for the gradient
+calculation but the second thing that's
+different than what we've talked about
+is in the paper they are using this
+transformer for a translation task and
+on the scale that they're using it makes
+sense to apply some masking to the
+tokens but the paper lists that this is
+optional so that means that if we just
+ignore the masking for now and I hope
+that when we look at it this way that we
+indeed recognize that yeah this is the
+self attention mechanism that we
+discussed in an earlier video and if we
+then translate that to multi-headed
+attention well then here we recognize
+the multiple layers for the queries and
+the keys and the values and then we also
+see that we do the concatenation at the
+end with a final linear layer so I hope
+that at this phase the scaled dot
+product and a multi-head attention hey
+that's something that we've seen before
+but the diagram that's bound to be
+really new is this one now that diagram
+that
+the transformer architecture as
+described in the attention is all you
+need paper and if you zoom in you might
+recognize that this multi had attention
+block that we've got over here well this
+entire block is being used right here
+and with this observation out of the way
+let's clean up the whiteboard a bit so
+we can zoom in on this transformer
+architecture this is the transformer
+architecture from the paper but before
+going in-depth in all the different
+parts there's one thing that's good to
+mention here and that is that this
+architecture was used for a translation
+task so from English to French and that
+sort of thing and you can split up the
+architecture in an encoder and a decoder
+and you could say that this encoders job
+is to accept let's say the English
+coming in and that this decoder is
+supposed to then generate the French
+coming out but my interest is a little
+bit less in translation and more in
+building good digital assistants so that
+means that this decoder part is just a
+little bit less relevant so that means
+that I will not zoom in on it
+but I hope that you can look at this
+architecture and recognize oh yeah we've
+got these multi-head attentions and
+we've got a masked variant of that and
+there's something coming in from the
+encoder but the nice thing about
+ignoring the decoder is that we don't
+have to concern ourselves with the
+output and bedding going in here so
+let's zoom in on just that encoder part
+so this is the transformer encoder block
+and there's a few observations that are
+worth to point out for starters just
+like the multi had attention block that
+we have this encoder block well you can
+stack it when word embeddings go in
+contextualized embeddings come out for
+all of these encoder blocks and this
+phenomenon that you can stack them on
+top of each other that's represented by
+this an X that you see over here the
+number of these encoders that you stack
+on top of each other that is a hyper
+parameter that is something that you can
+select and something that you can
+optimize over and it's very similar to
+how you have a hyper program here for
+the number of heads
+but there are some other parts that are
+worth discussing too
+another interesting characteristic of
+this block is that there are junctions
+you'll notice that input is coming in
+here below and after that it's going to
+go through this multi-head attention
+mechanism over here but there's another
+Junction on the side here and that means
+that the input is going through the
+multi-head attention and the output of
+that multi-head attention is combined
+again with the original input what comes
+out over here is normalized but then a
+very similar thing happens again we have
+a numeric factor that's being passed
+through in this case a feed-forward
+block but it's also branching off to be
+combined later and that is what comes
+out of this one encoder block here and
+you might wonder why this is useful and
+to answer that question let's consider
+what happens to the gradient signal that
+comes in now imagine the gradient signal
+coming in here then part of that
+gradient is going to update the weights
+of this feed-forward layer and then
+arrive here but there's also going to be
+this update that is unaffected by the
+feed-forward now the reason why that is
+interesting is because numerically there
+is a risk of vanishing gradients
+happening if you pass them through many
+many layers and you might think well you
+know we're just passing it through
+another add normalization step and
+there's only one multi-head attention
+block here so then you might think you
+know what's the big deal but then we
+have to remember we're not gonna have
+just one of these blocks we're gonna
+have many so this addition and
+normalization step in between that will
+have numeric benefits I hope at this
+phase you'll recognize that the main
+thing that's in this architecture is
+this multi-head attention mechanism the
+other parts aren't that special but the
+nice thing about this multi-head
+attention is that this is a mechanism to
+add context one that's not based on
+recurrent neural networks but on an
+architecture that's more paralyzed Abul
+there is one potential caveat though and
+that is the fact that the attention
+really doesn't care about the order and
+part of this is a good thing
+you want context avaible to travel from
+the beginning of the sentence to the end
+of it and vice versa but there is
+something to be said that maybe we need
+to push the algorithm a little bit such
+that position does have meaning and
+that's where this positional encoding
+comes in it's a step that's been added
+to push the encoder to care more about
+position so the idea behind the
+positional encoding let's say that I've
+got this vector I over here and that's
+the vector that I'm gonna pass through
+this network and that's the vector
+that's about to be enhanced by a
+positional encoding then then this
+vector is just this array of numbers
+that's the word embedding well then
+what's gonna happen is we're gonna focus
+in on this index I because that tells me
+hey that's the first second or third
+word embedding in the series that I'm
+currently considering and that also
+means that I can fetch a positional
+encoding for that same index and I'll
+just draw that green that'll just be a
+numeric representation and these are
+just numbers right so you can imagine
+that there's a low number here another
+small number here maybe some some larger
+numbers here but but what's happening is
+these two get added together and this is
+gonna give me my word embedding once
+again but with values added that
+represent an encoding if you will of
+position and I guess I can draw that as
+V I I'll put a little star there to
+indicate that it's a little bit better
+but it's just the addition operation
+that's happening there what's I suppose
+a little bit more interesting is how do
+you go about just generating these
+positional vectors and this is not gonna
+just happen for a vector I this is gonna
+happen for every single vector so if I
+were to say if you could factor J here
+then I'll also have a positional index
+that's related and and this will be a
+different vector but the goal is to have
+these positional embeddings that
+represent position in the utterance and
+we're just adding that and we're doing
+that for all the inputs that we have
+then the crack
+question would be how do you go about
+finding these and coatings because
+you're gonna need to have vectors how do
+you go about creating them such that the
+information of where the vector is is
+properly encoded
+and there's a few things that you could
+do for starters we could say hey let's
+learn this after all there is some
+gradient information that's coming back
+out here and we could pass that along to
+maybe train this positional embedding
+over here that's one thing that you can
+do and another thing that you can do is
+you can come up with some sort of
+principle approach where you say well
+I've got a function that accepts the
+index of the inputs and it accepts the
+total number of vectors that I have and
+then I come up with a function that has
+mathematical properties that I like and
+I'll just put that in there that's
+another thing you could do but how you
+go exactly about this is a little bit of
+a detail the main thing that's important
+is that you recognize that there's a
+hyper parameter for this and it's
+something that we can tune
+so there you have it this is the
+transformer encoder block that we use a
+lot in natural language processing these
+days in particular at Raza we use it a
+lot for our diet architecture in fact
+it's one of the main components and we
+also make use for it in our Ted policy
+algorithm but I hope the main thing that
+the transformer brings to the table is
+the block that you see in there the
+multi-head attention instead of using
+recurrent neural networks to add context
+to word vectors we now are using a
+different mechanism and since it's that
+mechanism that is the main part that
+drives this transformer I figured it'd
+be a nice way to wrap up this series of
+videos by highlighting why multi-head
+attention offers something that
+recurrent neural networks just don't I
+have made two drawings of two mechanisms
+the mechanism on the Left represents a
+recurrent structure each node represents
+a hidden state and the links represent
+weights that connect nodes together
+the drawing on the right represents the
+multi-head attention mechanism found in
+this transformer and note that there are
+multiple heads of attention drawn here
+in this case three so let's discuss some
+key differences between the two if I
+want to know the value that comes out of
+here out of this node then I would need
+to know the value of the neighbors and
+this would propagate and what I hope
+that you can imagine is that because I
+need to know the neighbors
+training this in parallel is going to be
+hard because in order to calculate this
+value I need to calculate all the values
+before so the opportunity for
+parallelism is small there whereas here
+because I have these multiple attention
+heads there is an opportunity for me to
+train those in parallel
+let's now also consider what effect this
+might have on the gradient signal
+because eventually there's gonna be some
+signal coming in here that wants to do
+updates and you can imagine the signal
+coming in here it is going to update
+this arc and it's going to update this
+arc but every time that it updates an
+arc the signal will decrease and you can
+imagine that this is a downside if
+there's information at the beginning of
+the sentence that has to make it all the
+way back to the end then you're gonna
+need a whole lot of data in the
+recurrent setting to be able to learn
+that pattern we have this vanishing
+gradient that's gonna bite us now if we
+compare that to the multi-head attention
+then yes we get our gradient signal and
+there's this concatenation and linear
+layer first but immediately after
+there's going to be a strong signal
+going into all of these heads and from
+here on there's the self attention
+mechanism so for the keys the values and
+the queries we are going to make one
+single update but you only need to
+update these three layers to get
+attention potentially from all the way
+to the back to all the way in the
+beginning this multi-head attention
+system is more flat in a sense that it's
+easier for us not to focus on the
+nearest neighbors but to quickly focus
+our attention to word embeddings that
+are far apart and that is something that
+can be quite powerful in natural
+language processing I hope you've
+enjoyed this series of videos
