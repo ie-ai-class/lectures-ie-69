@@ -1,0 +1,467 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\newcommand{\bQ}{\mathbf{Q}}
+\newcommand{\bK}{\mathbf{K}}
+\newcommand{\bV}{\mathbf{V}}
+\newcommand{\bZ}{\mathbf{Z}}
+\providecommand{\bq}{\mathbf{q}}
+\providecommand{\bk}{\mathbf{k}}
+\providecommand{\bv}{\mathbf{v}}
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  lin/.style={draw=orange!70!black, fill=yellow!40, thick, rounded corners=2pt,
+      minimum width=1.0cm, minimum height=0.6cm, font=\small},
+  op/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum height=0.7cm, inner xsep=4pt, font=\small, align=center},
+  mat/.style={draw=gray!70, fill=white, thick, minimum width=0.8cm,
+      minimum height=0.7cm, font=\small},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.3: Queries, Keys and Values}} \\[0.3em]
+  {\large\itshape Trainable, Causal and Multi-Head Attention} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item Section 6.2 built self-attention with no weights:
+        $\bZ = \operatorname{softmax}(\bX\bX^\top)\,\bX$.
+  \item It could not learn, and each token tended to attend mostly to itself.
+  \item In this section we make attention trainable, and adapt it to GPT in
+        two steps:
+        \begin{itemize}
+          \item a \textbf{causal mask}, so that a token cannot see the future;
+          \item \textbf{multiple heads}, so that a token can attend to several
+                things at once.
+        \end{itemize}
+  \item We follow videos 2 and 3 of the Algorithm Whiteboard series
+        (\emph{Keys, Values, Queries} and \emph{Multi Head Attention}) and
+        Chapter 3 of Raschka's book.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Three roles for each token: query, key, value.
+  \item Scaled dot-product attention, by hand.
+  \item Why we divide by $\sqrt{d_k}$.
+  \item The causal mask.
+  \item Multi-head attention and its parameter count.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Three Roles for Each Token}
+
+\begin{itemize}
+  \item Look again at the formula of Section 6.2. Each vector $\bx$ is used
+        \textbf{three times}:
+        \begin{enumerate}[nosep]
+          \item as the one asking, ``what is relevant to me?'' (the
+                \textbf{query});
+          \item as the one being compared against the query (the
+                \textbf{key});
+          \item as the content that is averaged into the output (the
+                \textbf{value}).
+        \end{enumerate}
+  \item The video's idea: leave the operations as they are, but put a
+        learned matrix at each of the three places.
+\end{itemize}
+
+\begin{resultbox}
+  For each token vector $\bx_i$ (a row of length $d$):
+  \[
+    \bq_i = \bx_i \bW_q, \qquad
+    \bk_i = \bx_i \bW_k, \qquad
+    \bv_i = \bx_i \bW_v .
+  \]
+  Each matrix is $d \times d_k$ and is learned. In matrix form:
+  $\bQ = \bX\bW_q$, $\bK = \bX\bW_k$, $\bV = \bX\bW_v$.
+\end{resultbox}
+
+\paragraph{The database analogy (Video 2).}
+\begin{itemize}
+  \item A database lookup: a \textbf{query} is matched against the
+        \textbf{keys}, and the matching record's \textbf{value} is returned.
+  \item Attention does a \emph{soft} lookup: the query is matched against all
+        keys, and \emph{all} values are returned, weighted by how well they
+        match.
+  \item The analogy is not perfect, but it explains the names.
+\end{itemize}
+
+\begin{itemize}
+  \item Each matrix multiplication is a linear layer without a bias.
+  \item Because they are learned, the network can decide what makes two
+        tokens ``related'' for its task, for example ``this pronoun refers to
+        that noun''.
+  \item The query and key spaces are separate, so a token no longer has to be
+        most similar to itself.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Scaled Dot-Product Attention}
+
+\begin{resultbox}
+  \[
+    \operatorname{Attention}(\bQ, \bK, \bV)
+    = \operatorname{softmax}_{\text{row}}\!\left(
+    \frac{\bQ\bK^\top}{\sqrt{d_k}} \right) \bV
+  \]
+  \begin{itemize}
+    \item $\bQ\bK^\top$: scores of every query against every key
+          ($T \times T$).
+    \item $\sqrt{d_k}$: a scaling factor, explained in the next section.
+    \item The softmax turns each row into weights; the weights average the
+          values.
+  \end{itemize}
+\end{resultbox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=1cm, y=1cm]
+    \node[mat] (X) at (0,0) {$\bX$};
+    \node[lin] (wq) at (2,1.2) {$\bW_q$};
+    \node[lin] (wk) at (2,0) {$\bW_k$};
+    \node[lin] (wv) at (2,-1.4) {$\bW_v$};
+    \foreach \n in {wq, wk, wv} \draw[->, thick] (X.east) -- (\n.west);
+    \node[op] (mm) at (4.4,0.6) {$\bQ\bK^\top$};
+    \draw[->, thick] (wq) -- node[above, font=\scriptsize] {$\bQ$} (mm);
+    \draw[->, thick] (wk) -- node[below, font=\scriptsize] {$\bK$} (mm);
+    \node[op] (sc) at (6.5,0.6) {$\div\sqrt{d_k}$\\mask};
+    \node[op] (sm) at (8.5,0.6) {softmax};
+    \node[op] (av) at (10.4,-0.4) {weights\\$\times\,\bV$};
+    \node[mat] (Z) at (12.2,-0.4) {$\bZ$};
+    \draw[->, thick] (mm) -- (sc);
+    \draw[->, thick] (sc) -- (sm);
+    \draw[->, thick] (sm) -| (av);
+    \draw[->, thick] (wv) -| node[pos=0.25, below, font=\scriptsize] {$\bV$}
+    (av);
+    \draw[->, thick] (av) -- (Z);
+    \node[font=\scriptsize, gray] at (8.5,1.3) {$T\times T$};
+    \node[font=\scriptsize, gray] at (12.2,0.3) {$T\times d_k$};
+  \end{tikzpicture}
+  \caption{One attention head as a small network (after Video 2). Yellow:
+    the learned linear layers. The mask is used by GPT (Section 4).}
+  \label{fig:qkv}
+\end{figure}
+
+\begin{stepbox}{Exercise 1 \quad Queries, keys and values by hand}
+  Two tokens with $d = d_k = 2$:
+  $\;\bx_1 = (1,\, 0)$, $\;\bx_2 = (0,\, 1)$, and
+  \[
+    \bW_q = \begin{bmatrix} 1 & 0 \\ 0 & 2 \end{bmatrix}, \qquad
+    \bW_k = \begin{bmatrix} 0 & 1 \\ 1 & 0 \end{bmatrix}, \qquad
+    \bW_v = \begin{bmatrix} 2 & 0 \\ 0 & 1 \end{bmatrix}.
+  \]
+  \begin{enumerate}[label=(\alph*)]
+    \item Since $\bx_1$ and $\bx_2$ are one-hot, each projection picks a row
+          of the matrix:
+          \[
+            \bq_1 = (1, 0),\ \bq_2 = \sol[1.4cm]{(0, 2)}; \quad
+            \bk_1 = \sol[1.4cm]{(0, 1)},\ \bk_2 = \sol[1.4cm]{(1, 0)}; \quad
+            \bv_1 = \sol[1.4cm]{(2, 0)},\ \bv_2 = \sol[1.4cm]{(0, 1)}.
+          \]
+    \item Scaled scores, $\bq_i^\top \bk_j / \sqrt{2}$:
+          \[
+            \frac{\bQ\bK^\top}{\sqrt 2} =
+            \begin{bmatrix}
+              0                    & \sol[1.2cm]{0.707} \\
+              \sol[1.2cm]{1.414}   & \sol[1.2cm]{0}
+            \end{bmatrix}
+          \]
+    \item Softmax of each row:
+          row 1 $= (\sol[1.2cm]{0.330},\ \sol[1.2cm]{0.670})$,
+          row 2 $= (\sol[1.2cm]{0.804},\ \sol[1.2cm]{0.196})$.
+    \item Outputs:
+          \[
+            \bz_1 = 0.330\,(2, 0) + 0.670\,(0, 1) = \sol[2.4cm]{(0.660,\ 0.670)},
+            \qquad
+            \bz_2 = \sol[2.4cm]{(1.608,\ 0.196)}.
+          \]
+    \item Each token now attends mostly to $\sol[3.5cm]{\text{the other token}}$,
+          not to itself. In Section 6.2 this was not possible.
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Why Divide by \texorpdfstring{$\sqrt{d_k}$}{sqrt(dk)}?}
+
+\begin{itemize}
+  \item A dot product adds $d_k$ terms. With $d_k = 64$, scores easily reach
+        values like $8$ or more.
+  \item Large scores make the softmax almost one-hot: one weight near $1$,
+        the rest near $0$.
+  \item Then the gradient through the softmax is almost zero, the same
+        saturation problem as $\tanh$ in Section 5.3.
+  \item Dividing by $\sqrt{d_k}$ keeps the scores in a moderate range,
+        whatever the size of $d_k$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad A saturated softmax}
+  \begin{enumerate}[label=(\alph*)]
+    \item $\operatorname{softmax}(8,\ 0) = (\sol[1.4cm]{0.9997},\
+            \sol[1.4cm]{0.0003})$: almost one-hot.
+    \item Divide by $\sqrt{64} = 8$ first:
+          $\operatorname{softmax}(1,\ 0) = (\sol[1.2cm]{0.731},\
+            \sol[1.2cm]{0.269})$: both tokens still contribute and the
+          gradient can flow.
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Causal Mask}
+
+\begin{itemize}
+  \item GPT is trained to predict the next token at every position at once
+        (Section 6.1).
+  \item If token 2 could attend to token 3, it could simply copy the answer.
+  \item So each token may attend only to itself and the tokens
+        \emph{before} it. This is \textbf{causal} attention.
+  \item Implementation: before the softmax, set every score above the
+        diagonal to $-\infty$. Since $e^{-\infty} = 0$, those weights become
+        $0$.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1.0cm, y=0.8cm]
+    \foreach \r in {1,2,3,4} \foreach \c in {1,2,3,4} {
+        \ifnum\c>\r
+          \fill[gray!25] (\c-1,-\r+1) rectangle ++(1,-1);
+          \node[font=\small, gray] at (\c-0.5,-\r+0.5) {$-\infty$};
+        \else
+          \fill[mainblue!25] (\c-1,-\r+1) rectangle ++(1,-1);
+          \node[font=\small] at (\c-0.5,-\r+0.5) {$e_{\r\c}$};
+        \fi
+      }
+    \draw[gray] (0,0) grid (4,-4);
+    \foreach \w [count=\c] in {The, sky, is, blue}
+    \node[font=\small\sffamily] at (\c-0.5,0.35) {\w};
+    \foreach \w [count=\r] in {The, sky, is, blue}
+    \node[font=\small\sffamily, anchor=east] at (-0.1,-\r+0.5) {\w};
+    \node[layerlabel, anchor=west] at (4.3,-2) {masked: the future};
+  \end{tikzpicture}
+  \caption{The causal mask. Row $i$ (query) may attend only to columns
+    $j \le i$.}
+  \label{fig:mask}
+\end{figure}
+
+\begin{stepbox}{Exercise 3 \quad Masked softmax}
+  The scores of three tokens are
+  $\begin{bmatrix} 2 & 1 & 0 \\ 1 & 2 & 0 \\ 0 & 1 & 3 \end{bmatrix}$.
+  Apply the mask, then the softmax of each row.
+  \begin{enumerate}[label=(\alph*)]
+    \item Row 1 $(2,\ -\infty,\ -\infty)$: weights
+          $(\sol[0.8cm]{1},\ \sol[0.8cm]{0},\ \sol[0.8cm]{0})$.
+          The first token can only attend to $\sol[1.5cm]{\text{itself}}$.
+    \item Row 2 $(1,\ 2,\ -\infty)$: weights
+          $(\sol[1.2cm]{0.269},\ \sol[1.2cm]{0.731},\ 0)$.
+    \item Row 3 $(0,\ 1,\ 3)$: nothing is masked. The exponentials are
+          $(1,\ 2.718,\ \sol[1.2cm]{20.086})$, so the weights are
+          $(\sol[1.2cm]{0.042},\ \sol[1.2cm]{0.114},\ \sol[1.2cm]{0.844})$.
+    \item With the mask, the output $\bz_1$ of Exercise 1 would become
+          $\sol[2cm]{\bv_1 = (2,\ 0)}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item This is the same rule as in Section 5.5: a model that generates text
+        cannot read backwards.
+  \item \textbf{Demand}: a forecaster may use only past weeks, so attention
+        over a demand history must be causal too.
+  \item Encoders such as BERT do not use the mask; they read the whole text
+        in both directions (Section 6.4).
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Dropout on attention.}
+  \begin{itemize}
+    \item During training, GPT randomly sets some attention weights to zero
+          (\emph{dropout}, here at a rate of 10\%).
+    \item This stops the model from relying too much on one connection.
+    \item Dropout is switched off when the model is used.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Multi-Head Attention}
+
+\begin{itemize}
+  \item Video 3's sentence: ``\emph{I gave my dog Charlie some food.}''
+  \item What should \tok{gave} attend to?
+        \begin{itemize}
+          \item who gives: \tok{I};
+          \item to whom: \tok{Charlie} (and \tok{dog});
+          \item what: \tok{food}.
+        \end{itemize}
+  \item One set of weights per row must split its attention between all
+        three. One head is overloaded.
+  \item Solution: run several attention mechanisms, called \textbf{heads}, in
+        parallel, each with its own $\bW_q, \bW_k, \bW_v$.
+\end{itemize}
+
+\begin{resultbox}
+  With $h$ heads, each of size $d_k = d / h$:
+  \[
+    \begin{aligned}
+      \bZ_m & = \operatorname{Attention}\big(\bX\bW_q^{(m)},\ \bX\bW_k^{(m)},\
+      \bX\bW_v^{(m)}\big), \qquad m = 1, \dots, h \\
+      \operatorname{MHA}(\bX) & = \big[\bZ_1,\ \bZ_2,\ \dots,\ \bZ_h\big]\,
+      \bW_o + \bb_o
+    \end{aligned}
+  \]
+  The head outputs are concatenated ($T \times d$) and mixed by one final
+  linear layer $\bW_o$ ($d \times d$), so the output has the same shape as the
+  input.
+\end{resultbox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=1cm, y=1cm]
+    \node[mat] (X) at (0,0) {$\bX$};
+    \foreach \m/\y in {1/1.3, 2/0.3, h/-1.3} {
+        \node[op, minimum width=2.6cm] (h\m) at (3,\y) {head \m:
+          $\bW_q^{(\m)}, \bW_k^{(\m)}, \bW_v^{(\m)}$};
+        \draw[->, thick] (X.east) -- (h\m.west);
+      }
+    \node at (3,-0.5) {$\vdots$};
+    \node[op] (cat) at (6.6,0) {concat};
+    \foreach \m in {1,2,h} \draw[->, thick] (h\m.east) -- (cat.west);
+    \node[lin] (wo) at (8.4,0) {$\bW_o$};
+    \node[mat] (out) at (10.0,0) {out};
+    \draw[->, thick] (cat) -- (wo);
+    \draw[->, thick] (wo) -- (out);
+  \end{tikzpicture}
+  \caption{Multi-head attention (after Video 3). The heads run in parallel and
+    do not share weights.}
+  \label{fig:mha}
+\end{figure}
+
+\begin{itemize}
+  \item How the heads divide the work is not designed; it is learned from the
+        data and the task.
+  \item In practice, all heads are computed together: one $d \times d$
+        matrix for $\bW_q$, split into $h$ slices of width $d_k$.
+  \item GPT-2 small: $d = 768$, $h = 12$ heads, so $d_k = 64$ per head.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad Parameters of one attention layer (GPT-2 small)}
+  $d = 768$, $h = 12$, no bias in $\bW_q, \bW_k, \bW_v$; $\bW_o$ has a bias.
+  \begin{enumerate}[label=(\alph*)]
+    \item Head size: $d_k = 768 / 12 = \sol[1cm]{64}$.
+    \item One head's $\bW_q$: $768 \times 64 = \sol[2cm]{49\,152}$.
+    \item All Q, K, V matrices of all heads:
+          $3 \times 12 \times 49\,152 = \sol[2.5cm]{1\,769\,472}$.
+          (The same as $3 \times 768 \times 768$.)
+    \item Output layer: $768 \times 768 + 768 = \sol[2cm]{590\,592}$.
+    \item Total: $\sol[2.5cm]{2\,360\,064}$.
+    \item With $h = 24$ heads instead, the total would be
+          $\sol[3.5cm]{\text{the same}}$: more heads, but each is smaller.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Try it.}
+  \begin{itemize}
+    \item \textbf{exBERT}:
+          \url{https://huggingface.co/spaces/exbert-project/exbert}
+          \begin{itemize}
+            \item Enter ``\emph{I gave my dog Charlie some food}''.
+            \item Choose a layer and switch heads on and off: different heads
+                  attend to different words.
+          \end{itemize}
+    \item \textbf{Transformer Explainer}:
+          \url{https://poloclub.github.io/transformer-explainer/}
+          \begin{itemize}
+            \item Open the attention step to see $\bQ$, $\bK$, $\bV$, the
+                  scaled scores, the causal mask and the softmax for one head.
+          \end{itemize}
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{itemize}
+  \item A compact version of the module in Raschka's Chapter 3. Read it and
+        find: the three linear layers, the split into heads, the scaling, the
+        mask, the softmax, the concatenation and $\bW_o$.
+\end{itemize}
+
+\begin{codebox}
+import torch, torch.nn as nn
+
+class MultiHeadAttention(nn.Module):
+    def __init__(self, d, n_heads, T_max, dropout=0.1):
+        super().__init__()
+        self.h, self.dk = n_heads, d // n_heads
+        self.W_q = nn.Linear(d, d, bias=False)
+        self.W_k = nn.Linear(d, d, bias=False)
+        self.W_v = nn.Linear(d, d, bias=False)
+        self.W_o = nn.Linear(d, d)                    # output projection
+        self.dropout = nn.Dropout(dropout)
+        mask = torch.triu(torch.ones(T_max, T_max), diagonal=1).bool()
+        self.register_buffer("mask", mask)            # True above diagonal
+
+    def forward(self, x):                             # x: (B, T, d)
+        B, T, d = x.shape
+        # project, then split d into h heads of size dk
+        q = self.W_q(x).view(B, T, self.h, self.dk).transpose(1, 2)
+        k = self.W_k(x).view(B, T, self.h, self.dk).transpose(1, 2)
+        v = self.W_v(x).view(B, T, self.h, self.dk).transpose(1, 2)
+        scores = q @ k.transpose(-2, -1) / self.dk**0.5      # (B, h, T, T)
+        scores = scores.masked_fill(self.mask[:T, :T], float("-inf"))
+        weights = self.dropout(torch.softmax(scores, dim=-1))
+        z = (weights @ v).transpose(1, 2).reshape(B, T, d)   # concat heads
+        return self.W_o(z)
+
+mha = MultiHeadAttention(d=768, n_heads=12, T_max=1024)
+print(sum(p.numel() for p in mha.parameters()))     # 2360064
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item Each token plays three roles. Learned matrices give each role its own
+        vector: $\bq = \bx\bW_q$, $\bk = \bx\bW_k$, $\bv = \bx\bW_v$.
+  \item \textbf{Scaled dot-product attention}:
+        $\operatorname{softmax}(\bQ\bK^\top / \sqrt{d_k})\,\bV$. The scaling
+        keeps the softmax from saturating.
+  \item The \textbf{causal mask} sets future scores to $-\infty$, so each
+        token sees only itself and the past. GPT and forecasters need it.
+  \item \textbf{Multi-head attention} runs $h$ heads in parallel, concatenates
+        them and mixes them with $\bW_o$. Each head can track a different
+        relation.
+  \item In GPT-2 small, one attention layer has $2\,360\,064$ parameters,
+        whatever the number of heads.
+  \item Section 6.4 puts this layer into a Transformer block and builds the
+        full GPT.
+\end{itemize}
+
+\end{document}

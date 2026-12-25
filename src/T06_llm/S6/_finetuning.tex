@@ -1,0 +1,470 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\providecommand{\bA}{\mathbf{A}}
+\providecommand{\bB}{\mathbf{B}}
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.6cm, inner xsep=4pt, font=\small\sffamily},
+  frozen/.style={draw=gray!70, fill=gray!15, thick, rounded corners=3pt,
+      minimum height=0.7cm, font=\small, align=center},
+  train/.style={draw=red!60!black, fill=red!10, thick, rounded corners=3pt,
+      minimum height=0.7cm, font=\small, align=center},
+  stage/.style={draw=orange!70!black, fill=notebg, thick, rounded corners=4pt,
+      text width=3.6cm, minimum height=1.9cm, font=\small, align=center},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.6: Fine-Tuning}} \\[0.3em]
+  {\large\itshape From Base Model to Classifier and Assistant} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item A pretrained \textbf{base model} (Section 6.5) continues text, but it
+        is not yet useful for a specific job.
+  \item \textbf{Fine-tuning} continues training on a small, labelled dataset
+        for that job.
+  \item It is cheap: thousands of examples and minutes to hours of compute,
+        instead of billions of tokens and weeks.
+  \item We cover the two kinds in Raschka's Chapters 6 and 7, and the LoRA
+        method of his Appendix E.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Two kinds of fine-tuning.
+  \item Classification fine-tuning: a spam filter.
+  \item Instruction fine-tuning: a model that follows requests.
+  \item From instruction-following to a chat assistant.
+  \item LoRA: fine-tuning with very few parameters.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Two Kinds of Fine-Tuning}
+
+\begin{itemize}
+  \item \textbf{Classification fine-tuning}: the model outputs one of a few
+        labels.
+        \begin{itemize}
+          \item Examples: spam / not spam; a complaint's category; the urgency
+                of a maintenance request.
+          \item Narrow, but accurate and cheap to run.
+        \end{itemize}
+  \item \textbf{Instruction fine-tuning}: the model learns to answer
+        requests written in plain language.
+        \begin{itemize}
+          \item Examples: ``Summarise this report'', ``Convert 45 km to
+                metres''.
+          \item General, and the basis of chat assistants.
+        \end{itemize}
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Classification Fine-Tuning}
+
+\paragraph{Replace the head.}
+\begin{itemize}
+  \item The pretrained head maps $d = 768$ to $50\,257$ logits, one per
+        token.
+  \item For a spam filter we need only $2$ logits: \emph{not spam} and
+        \emph{spam}.
+  \item So we replace the head with a new linear layer, $768 \to 2$, with
+        random weights.
+\end{itemize}
+
+\paragraph{Use the last token.}
+\begin{itemize}
+  \item The model still produces an output for every position.
+  \item Which one should decide the label? The \textbf{last} one.
+  \item Because of the causal mask (Section 6.3), only the last token has
+        attended to the whole message.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=0.25cm]
+    \foreach \w [count=\i] in {You, won, a, free, prize} {
+        \node[word] (w\i) at (\i*1.5, 0) {\w};
+      }
+    \node[frozen, minimum width=7.6cm] (gpt) at (4.5,1.3)
+    {pretrained GPT blocks (mostly frozen)};
+    \foreach \i in {1,...,5} \draw[->, thick] (w\i) -- (w\i |- gpt.south);
+    \foreach \i in {1,...,4} \draw[->, thick, gray!60] (w\i |- gpt.north) --
+    ++(0,0.5);
+    \draw[->, very thick, red!60!black] (w5 |- gpt.north) -- ++(0,0.6)
+    node[train, above] (head) {new head\\$768 \to 2$};
+    \node[font=\small, right=0.3cm of head, align=left]
+    {spam: 0.92\\not spam: 0.08};
+    \node[layerlabel, align=center] at (2.4,2.5) {outputs at earlier
+      positions\\are ignored};
+  \end{tikzpicture}
+  \caption{Classification fine-tuning. Only the output at the last token,
+    which has seen the whole message, goes to the new 2-way head.}
+  \label{fig:cls}
+\end{figure}
+
+\paragraph{Freeze most of the model.}
+\begin{itemize}
+  \item The early layers already hold general language knowledge.
+  \item Raschka \textbf{freezes} them (no gradient updates) and trains only
+        the last Transformer block, the final LayerNorm and the new head.
+  \item Fewer trainable parameters: faster training and less overfitting on
+        a small dataset.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad A spam classifier}
+  \begin{enumerate}[label=(\alph*)]
+    \item Parameters of the new head:
+          $\sol[4.5cm]{768 \times 2 + 2 = 1\,538}$
+    \item Trainable parameters: last block ($7\,085\,568$, Section 6.4) +
+          final LayerNorm ($1\,536$) + head $= \sol[2.5cm]{7\,088\,642}$.
+          Out of about $124.4$ million, that is $\sol[1.5cm]{5.7\%}$.
+    \item For one message the head outputs the logits
+          $(\text{not spam},\ \text{spam}) = (-0.4,\ 2.1)$.
+          $P(\text{spam}) = \dfrac{e^{2.1}}{e^{-0.4} + e^{2.1}}
+            = \dfrac{1}{1 + e^{-2.5}} = \sol[1.5cm]{0.924}$.
+    \item On a test set of $300$ messages, the model is right on $288$.
+          Accuracy: $\sol[2cm]{96\%}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item The loss is the ordinary cross-entropy over the 2 classes
+        (Section 3.6), computed on the last token only.
+  \item Raschka's spam filter, trained on a balanced SMS dataset for a few
+        epochs on a laptop, reaches about 95\% test accuracy.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{An IE use case.}
+  \begin{itemize}
+    \item A plant receives hundreds of free-text maintenance requests a week.
+    \item A fine-tuned classifier sorts them into \emph{urgent} and
+          \emph{routine}, or by machine area, so that planners see the
+          critical ones first.
+    \item A few hundred labelled past requests are often enough to start.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Instruction Fine-Tuning}
+
+\begin{itemize}
+  \item Goal: a model that \emph{responds} to a request instead of just
+        continuing the text.
+  \item Data: pairs of an instruction (and optional input) with a good
+        response, written by people (Raschka uses about 1\,100 examples).
+  \item The model, the head and the loss do not change: it is still
+        next-token prediction. Only the \emph{text} it learns from changes.
+\end{itemize}
+
+\paragraph{The prompt format.}
+\begin{itemize}
+  \item Every example is written into the same template. Raschka uses the
+        \textbf{Alpaca} format:
+\end{itemize}
+\begin{center}
+  \small
+  \begin{tabular}{|p{12cm}|}
+    \hline
+    \texttt{Below is an instruction that describes a task. Write a response
+      that appropriately completes the request.}                               \\[4pt]
+    \texttt{\#\#\# Instruction:}                                              \\
+    \texttt{Convert 45 kilometers to meters.}                                 \\[4pt]
+    \texttt{\#\#\# Response:}                                                 \\
+    \texttt{45 kilometers is 45000 meters.}                                   \\
+    \hline
+  \end{tabular}
+\end{center}
+\begin{itemize}
+  \item After fine-tuning, we give the model the template up to
+        ``\texttt{\#\#\# Response:}'', and it writes the answer.
+  \item The template teaches the model \emph{where} its answer starts and
+        stops.
+\end{itemize}
+
+\paragraph{Batches and padding.}
+\begin{itemize}
+  \item Examples have different lengths, but a batch must be a rectangle.
+  \item Shorter examples are \textbf{padded} with the
+        \texttt{<|endoftext|>} token.
+  \item The padding should not count in the loss. In the targets, padding
+        positions get the special value $-100$, which PyTorch's cross-entropy
+        ignores.
+  \item The first \texttt{<|endoftext|>} is kept as a target, so the model
+        learns when to \emph{stop}.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad Formatting and padding}
+  \begin{enumerate}[label=(\alph*)]
+    \item Write the Alpaca-format text for the instruction ``\emph{Give a
+              synonym for fast}'' with the response ``\emph{quick}''.
+          \[
+            \sol[12cm]{\text{[header]}\ \ \texttt{\#\#\# Instruction: Give a
+                  synonym for fast}\ \ \texttt{\#\#\# Response: quick}}
+          \]
+    \item A batch has two examples of $60$ and $45$ tokens. Both are padded
+          to $\sol[1cm]{60}$ tokens. The shorter one gets
+          $\sol[1cm]{15}$ padding tokens.
+    \item Of those, the first is kept as a target (to learn to stop) and the
+          rest are set to $-100$. The number of target positions that count in
+          the loss is $60 + 45 + 1 = \sol[1.2cm]{106}$.
+  \end{enumerate}
+\end{stepbox}
+
+\paragraph{Evaluating the answers.}
+\begin{itemize}
+  \item There is no single correct answer, so accuracy does not apply.
+  \item Raschka asks a larger LLM (Llama 3, run locally) to score each
+        response from 0 to 100 against the reference answer.
+  \item This ``LLM as a judge'' approach is common in practice, but the judge
+        can be wrong too; check a sample by hand.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{From Instruction-Following to Assistant}
+
+\begin{itemize}
+  \item Chat assistants such as ChatGPT and Claude add one more stage after
+        instruction tuning.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=0.6cm]
+    \node[stage] (pt) {\textbf{1. Pretraining}\\[4pt]\scriptsize next-token
+      prediction on\\trillions of tokens (6.5)};
+    \node[stage, right=of pt] (sft) {\textbf{2. Instruction tuning}\\[4pt]
+      \scriptsize examples of\\good answers (this section)};
+    \node[stage, right=of sft] (rl) {\textbf{3. Preference tuning}\\[4pt]
+      \scriptsize learn which answers\\people prefer (RLHF)};
+    \draw[->, thick] (pt) -- (sft);
+    \draw[->, thick] (sft) -- (rl);
+    \node[layerlabel, below=0.25cm of pt] {knowledge};
+    \node[layerlabel, below=0.25cm of sft] {format: answer, don't continue};
+    \node[layerlabel, below=0.25cm of rl] {helpful, honest, safe};
+  \end{tikzpicture}
+  \caption{The three training stages of a chat assistant. Stage 1 uses most
+    of the data and compute.}
+  \label{fig:assistant}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Preference tuning}: the model writes several answers to the
+        same prompt; people (or an AI guided by written principles) rank them;
+        the model is trained towards the preferred ones.
+  \item Methods: RLHF (reinforcement learning from human feedback) and the
+        simpler DPO (direct preference optimisation).
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad Which stage?}
+  Name the stage mainly responsible for each behaviour.
+  \begin{enumerate}[label=(\alph*)]
+    \item The model knows what a CNC machine is:
+          \quad $\sol[4cm]{\text{pretraining}}$
+    \item Asked ``\emph{List three causes of machine downtime}'', it gives a
+          list instead of writing more questions:
+          \quad $\sol[4cm]{\text{instruction tuning}}$
+    \item Of two correct answers, it prefers the clearer and safer one:
+          \quad $\sol[4cm]{\text{preference tuning}}$
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{LoRA: Fine-Tuning with Few Parameters}
+
+\begin{itemize}
+  \item Fine-tuning all the weights of a large model needs a lot of GPU
+        memory: the optimizer keeps extra numbers for \emph{every} trainable
+        weight (Adam's $m$ and $v$, Section 3.5).
+  \item \textbf{LoRA} (low-rank adaptation, Hu et al., 2021) freezes the
+        pretrained matrix $\bW$ and learns only a small \emph{correction}:
+\end{itemize}
+
+\begin{resultbox}
+  \[
+    \bx\bW \;\longrightarrow\; \bx\bW + \bx\bA\bB,
+    \qquad \bA: d_{\text{in}} \times r, \quad \bB: r \times d_{\text{out}}
+  \]
+  \begin{itemize}
+    \item $\bW$ is frozen; only $\bA$ and $\bB$ are trained.
+    \item The rank $r$ is small (e.g.\ $4$--$16$).
+    \item $\bB$ starts at zero, so at the start the model is exactly the
+          pretrained one.
+  \end{itemize}
+\end{resultbox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth]
+    \node[font=\small] (x) at (0,0) {$\bx$};
+    \node[frozen, minimum width=2.6cm, minimum height=1.6cm] (W) at (3,1.0)
+    {$\bW$ (frozen)\\$d \times d$};
+    \node[train, minimum width=1.6cm, minimum height=1.0cm] (A) at (2.2,-1.1)
+    {$\bA$\\$d \times r$};
+    \node[train, minimum width=1.6cm, minimum height=1.0cm] (B) at (4.0,-1.1)
+    {$\bB$\\$r \times d$};
+    \node[circle, draw, thick, inner sep=1pt] (plus) at (6.2,0) {$+$};
+    \node[font=\small] (y) at (7.6,0) {output};
+    \draw[->, thick] (x) |- (W.west);
+    \draw[->, thick] (x) |- (A.west);
+    \draw[->, thick] (A) -- (B);
+    \draw[->, thick] (W.east) -| (plus);
+    \draw[->, thick] (B.east) -| (plus);
+    \draw[->, thick] (plus) -- (y);
+  \end{tikzpicture}
+  \caption{LoRA. The pretrained path (grey) is frozen; the narrow path
+    through $\bA$ and $\bB$ (red) is learned.}
+  \label{fig:lora}
+\end{figure}
+
+\begin{stepbox}{Exercise 4 \quad How much does LoRA save?}
+  \begin{enumerate}[label=(\alph*)]
+    \item One $768 \times 768$ attention matrix:
+          full fine-tuning trains $\sol[2cm]{589\,824}$ weights;
+          LoRA with $r = 8$ trains
+          $768 \times 8 + 8 \times 768 = \sol[2cm]{12\,288}$, which is
+          $\sol[1.5cm]{2.08\%}$.
+    \item Apply LoRA ($r = 8$) to the four attention matrices
+          ($\bW_q, \bW_k, \bW_v, \bW_o$) and the two FFN matrices
+          ($768 \times 3072$ and $3072 \times 768$) of every block:
+          \begin{itemize}
+            \item attention: $4 \times 12\,288 = \sol[1.6cm]{49\,152}$ per
+                  block;
+            \item FFN: $2 \times 8 \times (768 + 3072) =
+                    \sol[1.6cm]{61\,440}$ per block;
+            \item 12 blocks: $12 \times 110\,592 = \sol[2.2cm]{1\,327\,104}$,
+                  about $\sol[1.4cm]{1.07\%}$ of the 124M model.
+          \end{itemize}
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item With LoRA, models with billions of parameters can be fine-tuned on a
+        single GPU.
+  \item The small $\bA, \bB$ files can be swapped: one base model, many cheap
+        task-specific ``adapters''.
+  \item Raschka's spam classifier with LoRA reaches about the same accuracy
+        as full fine-tuning.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{itemize}
+  \item Three short pieces, each compact versions of Raschka's code. Read them
+        and match each line to a step above.
+\end{itemize}
+
+\paragraph{Classification: freeze, replace the head, use the last token.}
+\begin{codebox}
+for p in model.parameters():                       # freeze everything
+    p.requires_grad = False
+model.head = nn.Linear(768, 2)                     # new head (trainable)
+for p in model.blocks[-1].parameters():            # unfreeze last block
+    p.requires_grad = True
+for p in model.ln_f.parameters():                  # and the final LayerNorm
+    p.requires_grad = True
+
+logits = model(x)[:, -1, :]                        # last token only: (B, 2)
+loss = nn.functional.cross_entropy(logits, labels)
+\end{codebox}
+
+\paragraph{Instruction tuning: the Alpaca template.}
+\begin{codebox}
+def format_input(entry):
+    text = ("Below is an instruction that describes a task. "
+            "Write a response that appropriately completes the request."
+            f"\n\n### Instruction:\n{entry['instruction']}")
+    if entry["input"]:
+        text += f"\n\n### Input:\n{entry['input']}"
+    return text
+
+full_text = format_input(entry) + f"\n\n### Response:\n{entry['output']}"
+\end{codebox}
+
+\paragraph{LoRA: wrap a frozen linear layer.}
+\begin{codebox}
+class LoRALinear(nn.Module):
+    def __init__(self, linear, r=8, alpha=16):
+        super().__init__()
+        self.linear = linear                       # pretrained W (frozen)
+        self.A = nn.Parameter(torch.randn(linear.in_features, r) * 0.01)
+        self.B = nn.Parameter(torch.zeros(r, linear.out_features))
+        self.scale = alpha / r
+
+    def forward(self, x):
+        return self.linear(x) + self.scale * (x @ self.A @ self.B)
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{What We Built in This Chapter}
+
+\begin{center}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{1.2cm}
+    >{\raggedright\arraybackslash}p{5.2cm}
+    >{\raggedright\arraybackslash}p{7.6cm}}
+    \toprule
+    Section & Topic                          & Key idea                                            \\
+    \midrule
+    6.1     & Text to vectors                & BPE tokens; window and shifted target; token + position embeddings \\
+    6.2     & Self-attention                 & weighted average with similarity weights            \\
+    6.3     & Q, K, V; causal; multi-head    & $\operatorname{softmax}(\mathbf{Q}\mathbf{K}^\top/\sqrt{d_k})\mathbf{V}$, mask, $h$ heads \\
+    6.4     & Transformer block and GPT      & LayerNorm, FFN, residuals; 124M parameters          \\
+    6.5     & Pretraining                    & cross-entropy, perplexity; temperature and top-$k$  \\
+    6.6     & Fine-tuning                    & new head; instruction format; LoRA                  \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item Fine-tuning adapts a pretrained base model with a small labelled
+        dataset.
+  \item \textbf{Classification fine-tuning} replaces the head with a small
+        one ($768 \to 2$), reads the \textbf{last token}, and trains only the
+        top of the network.
+  \item \textbf{Instruction fine-tuning} keeps next-token prediction but
+        trains on instruction--response pairs in a fixed template; padding is
+        excluded from the loss with $-100$.
+  \item Chat assistants add \textbf{preference tuning} (RLHF, DPO) after
+        instruction tuning.
+  \item \textbf{LoRA} freezes $\bW$ and learns a low-rank correction
+        $\bA\bB$, training around 1--2\% of the parameters.
+  \item With this chapter, every part of a modern LLM has appeared: tokens,
+        embeddings, attention, Transformer blocks, pretraining, decoding and
+        fine-tuning.
+\end{itemize}
+
+\end{document}

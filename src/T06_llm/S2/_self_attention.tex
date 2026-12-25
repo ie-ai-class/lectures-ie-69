@@ -1,0 +1,443 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\providecommand{\bs}{\mathbf{s}}
+\providecommand{\bc}{\mathbf{c}}
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.6cm, inner xsep=4pt, font=\small\sffamily},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.2: Self-Attention}} \\[0.3em]
+  {\large\itshape Giving Each Token Context from the Others} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item Section 6.1 turned a text into a matrix: one vector per token.
+  \item But each vector knows only its own token and position.
+  \item The vector of \tok{bank} is the same in ``river bank'' and in ``bank
+        account''.
+  \item \textbf{Self-attention} fixes this: it updates every token's vector
+        with information from the other tokens of the same text.
+  \item It is the heart of the Transformer. In this section we build the
+        simplest version, with no trainable weights at all.
+  \item We follow the first video of the Algorithm Whiteboard series,
+        \emph{Transformers \& Attention 1: Self Attention}.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Recall Section 5.5.}
+  \begin{itemize}
+    \item In an encoder--decoder, the decoder state $\bs$ scored each encoder
+          state $\bh_j$ with a dot product, $e_j = \bs^\top \bh_j$.
+    \item A softmax turned the scores into weights $\alpha_j$, and the
+          context was the weighted average $\bc = \sum_j \alpha_j \bh_j$.
+    \item There, the query came from \emph{another} sequence (the output).
+    \item In \textbf{self}-attention, every token of \emph{one} sequence
+          takes a turn as the query and attends to its own sequence.
+  \end{itemize}
+\end{notebox}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item Attention as reweighting: smoothing a demand series.
+  \item Why closeness is the wrong rule for language.
+  \item Similarity by dot product.
+  \item Self-attention by hand, then in matrix form.
+  \item What this simple version can and cannot do.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Attention as Reweighting}
+
+\begin{itemize}
+  \item The video starts with a noisy time series. Our version: weekly
+        demand $x_1, \dots, x_n$.
+  \item To reduce the noise at week $i$, replace $x_i$ by a
+        \textbf{weighted average} of the weeks around it:
+        \[
+          y_i = \sum_{j} w_{ij}\, x_j, \qquad \sum_j w_{ij} = 1 .
+        \]
+  \item $w_{ij}$ says how much week $j$ contributes to the new value at week
+        $i$.
+  \item A natural choice: a bell-shaped curve centred on week $i$. Close
+        weeks get large weights, far weeks get small ones.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=0.8cm, y=0.09cm]
+    \draw[->, thick, gray] (0.3,0) -- (11.6,0) node[right, font=\small] {week};
+    \draw[->, thick, gray] (0.3,0) -- (0.3,38) node[above, font=\small]
+    {demand};
+    \foreach \v [count=\w] in {24,31,22,29,21,30,22,28,25,32,23} {
+        \coordinate (p\w) at (\w,\v);
+      }
+    \draw[thick, mainblue] (p1) \foreach \w in {2,...,11} { -- (p\w) };
+    \foreach \w in {1,...,11} \fill[mainblue] (p\w) circle (2pt);
+    % bell-shaped weights centred on week 6
+    \draw[thick, orange!80!black, domain=1:11, samples=60, smooth]
+    plot (\x, {14*exp(-((\x-6)^2)/2.5)});
+    \foreach \w in {1,...,11} {
+        \pgfmathsetmacro{\hh}{14*exp(-((\w-6)^2)/2.5)}
+        \draw[orange!80!black, dashed] (\w,0) -- (\w,\hh);
+      }
+    \node[font=\scriptsize, orange!80!black, align=center] at (9.2,13)
+    {weights $w_{6j}$\\for week 6};
+    \draw[thick, red!70!black] (p6) circle (4pt);
+  \end{tikzpicture}
+  \caption{Smoothing week 6 of a noisy demand series. The orange curve gives
+    the weight of every week; weeks close to week 6 count most.}
+  \label{fig:smooth}
+\end{figure}
+
+\begin{stepbox}{Exercise 1 \quad A three-week weighted average}
+  Demand in weeks $i-1$, $i$, $i+1$ is $30$, $22$ and $28$. The weights are
+  $(0.25,\ 0.5,\ 0.25)$, and all other weeks get weight $0$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Check that the weights sum to one: $\sol[3cm]{0.25 + 0.5 + 0.25 = 1}$.
+    \item The smoothed value is
+          $y_i = \sol[6cm]{0.25(30) + 0.5(22) + 0.25(28) = 25.5}$.
+    \item Repeat for every week, moving the weights along. The weights depend
+          only on $\sol[3cm]{\text{distance in time}}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item This is how exponential smoothing (Section 5.1) works too: a fixed
+        rule based on distance.
+  \item Each new value now carries \textbf{context} from its neighbours.
+  \item The question for the rest of the section: what should the weights be
+        for \emph{text}?
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Closeness Is the Wrong Rule for Language}
+
+\begin{itemize}
+  \item Take the video's sentence:
+        \begin{center}
+          ``\emph{Noah can be annoying, but she is a great cat.}''
+        \end{center}
+  \item Which words should \tok{she} take context from?
+        \begin{itemize}
+          \item \tok{Noah}: that is who \tok{she} refers to. It is 6 words
+                back.
+          \item \tok{cat}: that is what \tok{she} is. It is 3 words ahead.
+          \item \tok{is} and \tok{a} are the closest words, but they say
+                little about \tok{she}.
+        \end{itemize}
+  \item The right weights depend on \textbf{meaning} and grammar, not on
+        distance.
+  \item So the weights should be computed from the tokens themselves, from
+        their embeddings.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Demand has this too.}
+  \begin{itemize}
+    \item To forecast this December, the most relevant past week is last
+          December, 52 weeks back.
+    \item The weeks closest in time are less relevant than the weeks most
+          \emph{similar} in season.
+    \item An attention-based forecaster can learn to look there directly.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Similarity by Dot Product}
+
+\begin{itemize}
+  \item Word embeddings of related words point in similar directions
+        (\tok{king} and \tok{queen}, \tok{river} and \tok{water}).
+  \item A simple measure of similarity of two vectors is their \textbf{dot
+          product}:
+        \[
+          \bx_i^\top \bx_j = \sum_{k=1}^{d} x_{ik}\, x_{jk}.
+        \]
+  \item Large and positive: similar direction. Near zero: unrelated.
+        Negative: opposite.
+  \item The dot product also grows with the length of the vectors, so a
+        ``strong'' token gets more attention.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Self-Attention by Hand}
+
+\begin{resultbox}
+  For each token $i$ (the query), and every token $j$ of the same text:
+  \[
+    \begin{aligned}
+      e_{ij}      & = \bx_i^\top \bx_j
+                  & & \text{score: how related are } i \text{ and } j\text{?} \\
+      \alpha_{ij} & = \frac{e^{e_{ij}}}{\sum_{k} e^{e_{ik}}}
+                  & & \text{weight: softmax over } j\text{, sums to } 1       \\
+      \bz_i       & = \sum_{j} \alpha_{ij}\, \bx_j
+                  & & \text{new vector: weighted average of all tokens}
+    \end{aligned}
+  \]
+\end{resultbox}
+
+\begin{itemize}
+  \item This is the smoothing of Section 1, with the fixed bell curve replaced
+        by weights computed from similarity.
+  \item Every token, including token $i$ itself, can contribute.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad ``bank of river''}
+  Three tokens with 2-D embeddings:
+  \[
+    \tok{bank} = (1,\, 1), \qquad \tok{of} = (0.2,\, 0.2), \qquad
+    \tok{river} = (0,\, 2).
+  \]
+  Take \tok{bank} as the query.
+  \vspace{0.2cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lccc}
+      \toprule
+                              & \tok{bank}           & \tok{of}             & \tok{river}          \\
+      \midrule
+      score $e_{1j}$          & $1(1) + 1(1) = 2$    & $\sol[1.2cm]{0.4}$   & $\sol[1.2cm]{2}$     \\
+      $e^{e_{1j}}$            & $7.389$              & $\sol[1.2cm]{1.492}$ & $\sol[1.2cm]{7.389}$ \\
+      weight $\alpha_{1j}$    & $\sol[1.2cm]{0.454}$ & $\sol[1.2cm]{0.092}$ & $\sol[1.2cm]{0.454}$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.2cm}
+  The sum of the exponentials is $\sol[1.5cm]{16.270}$.
+  \[
+    \bz_{\tok{bank}} = 0.454\,(1, 1) + 0.092\,(0.2, 0.2) + 0.454\,(0, 2)
+    = \sol[3cm]{(0.472,\ 1.381)}
+  \]
+  Compared with the original $(1, 1)$, the new vector of \tok{bank} has moved
+  towards $\sol[1.5cm]{\tok{river}}$.
+\end{stepbox}
+
+\begin{itemize}
+  \item This is the effect we wanted: \tok{bank} now carries a bit of
+        ``river'' (water), not ``money''.
+  \item Notice that \tok{of} contributed little: its vector is short, so its
+        dot products are small.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad The other two queries}
+  Repeat Exercise 2 with \tok{of} and with \tok{river} as the query.
+  \vspace{0.2cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{lcccc}
+      \toprule
+      Query        & scores                                   & weights                                                & new vector $\bz_i$           \\
+      \midrule
+      \tok{of}     & $(\sol[0.7cm]{0.4},\ \sol[0.7cm]{0.08},\ \sol[0.7cm]{0.4})$
+                   & $(0.367,\ \sol[0.9cm]{0.266},\ \sol[0.9cm]{0.367})$
+                   & $\sol[2.4cm]{(0.420,\ 1.154)}$                                                                                          \\
+      \tok{river}  & $(\sol[0.7cm]{2},\ \sol[0.7cm]{0.4},\ \sol[0.7cm]{4})$
+                   & $(\sol[0.9cm]{0.116},\ 0.024,\ \sol[0.9cm]{0.860})$
+                   & $\sol[2.4cm]{(0.121,\ 1.841)}$                                                                                          \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.2cm}
+  Why does \tok{river} put most of its weight on itself?
+  \quad $\sol[6cm]{\bx_{\tok{river}}^\top \bx_{\tok{river}} = 4 \text{ is the
+        largest score}}$
+\end{stepbox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1.4cm, y=0.9cm]
+    \foreach \row [count=\r] in
+    {{0.454,0.092,0.454},{0.367,0.266,0.367},{0.116,0.024,0.860}} {
+        \foreach \v [count=\c] in \row {
+            \pgfmathtruncatemacro{\p}{\v*100}
+            \fill[mainblue!\p] (\c-1,-\r+1) rectangle ++(1,-1);
+            \pgfmathtruncatemacro{\dark}{\v>0.5}
+            \ifnum\dark=1
+              \node[font=\small, white] at (\c-0.5,-\r+0.5) {\v};
+            \else
+              \node[font=\small] at (\c-0.5,-\r+0.5) {\v};
+            \fi
+          }
+      }
+    \draw[gray] (0,0) grid (3,-3);
+    \foreach \w [count=\c] in {bank, of, river}
+    \node[font=\small\sffamily] at (\c-0.5,0.35) {\w};
+    \foreach \w [count=\r] in {bank, of, river}
+    \node[font=\small\sffamily, anchor=east] at (-0.1,-\r+0.5) {\w};
+    \node[layerlabel] at (1.5,0.9) {attends to (key $j$)};
+    \node[layerlabel, rotate=90] at (-1.0,-1.5) {query $i$};
+  \end{tikzpicture}
+  \caption{The attention weights $\alpha_{ij}$ of Exercises 2 and 3. Each
+    row sums to $1$.}
+  \label{fig:heatmap}
+\end{figure}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Matrix Form}
+
+\begin{itemize}
+  \item Stack the token vectors as the rows of a matrix $\bX$ ($T \times d$).
+  \item All the scores at once: $\mathbf{E} = \bX \bX^\top$ ($T \times T$).
+  \item Softmax each row: $\mathbf{A} = \operatorname{softmax}_{\text{row}}
+          (\mathbf{E})$.
+  \item All the new vectors at once: $\mathbf{Z} = \mathbf{A} \bX$
+        ($T \times d$).
+\end{itemize}
+
+\begin{resultbox}
+  \[
+    \mathbf{Z} = \operatorname{softmax}_{\text{row}}\big(\bX \bX^\top\big)\, \bX
+  \]
+  The output has the same shape as the input, so attention layers can be
+  stacked.
+\end{resultbox}
+
+\begin{stepbox}{Exercise 4 \quad The score matrix}
+  With the three tokens of Exercise 2,
+  \[
+    \bX =
+    \begin{bmatrix}
+      1   & 1   \\
+      0.2 & 0.2 \\
+      0   & 2
+    \end{bmatrix},
+    \qquad
+    \bX \bX^\top =
+    \begin{bmatrix}
+      2                  & \sol[0.9cm]{0.4}  & \sol[0.9cm]{2}   \\
+      \sol[0.9cm]{0.4}   & 0.08              & \sol[0.9cm]{0.4} \\
+      \sol[0.9cm]{2}     & \sol[0.9cm]{0.4}  & 4
+    \end{bmatrix}.
+  \]
+  The score matrix is symmetric, because $\sol[3cm]{\bx_i^\top \bx_j =
+      \bx_j^\top \bx_i}$.
+\end{stepbox}
+
+\begin{itemize}
+  \item A GPU computes these matrix products for all tokens in parallel.
+  \item Compare an RNN (Section 5.5), which must process the tokens one after
+        another.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{What This Simple Version Can and Cannot Do}
+
+\begin{itemize}
+  \item The video ends by listing the properties of this mechanism.
+\end{itemize}
+
+\paragraph{Strengths.}
+\begin{itemize}
+  \item \textbf{Any length}: more tokens just means a larger score matrix.
+  \item \textbf{Any distance}: \tok{she} can reach \tok{Noah} directly, in
+        one step, however far apart they are.
+  \item \textbf{Parallel}: all scores and outputs come from two matrix
+        products.
+\end{itemize}
+
+\paragraph{Weaknesses.}
+\begin{itemize}
+  \item \textbf{Nothing to learn}: there are no weights, so the network cannot
+        learn which relations matter for its task.
+  \item \textbf{Order is ignored}: the next exercise shows it.
+  \item \textbf{Self-similarity dominates}: a token is usually most similar to
+        itself, as \tok{river} was.
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad Does order matter?}
+  Reverse the text to \tok{river of bank}. Without position embeddings, the
+  new vector of \tok{bank} is
+  \[
+    \bz_{\tok{bank}} = \sol[3cm]{(0.472,\ 1.381)},
+  \]
+  $\sol[5cm]{\text{exactly the same as before}}$. Self-attention treats its
+  input as a $\sol[1.5cm]{\text{set}}$.
+\end{stepbox}
+
+\begin{itemize}
+  \item Order is restored by the position embeddings of Section 6.1, added
+        before attention.
+  \item The missing weights are added in Section 6.3: queries, keys and
+        values.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://poloclub.github.io/transformer-explainer/}
+  \begin{itemize}
+    \item The Transformer Explainer runs GPT-2 small in your browser.
+    \item Type ``\emph{the bank of the river}'' and look at the attention row
+          of \tok{bank}.
+    \item GPT-2 has trained weights (Section 6.3) and a causal mask, so the
+          numbers differ from ours. The idea, a softmax row of weights per
+          token, is the same.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{codebox}
+import torch
+
+X = torch.tensor([[1.0, 1.0],     # bank
+                  [0.2, 0.2],     # of
+                  [0.0, 2.0]])    # river
+
+scores = X @ X.T                          # (3, 3) dot products
+weights = torch.softmax(scores, dim=-1)   # each row sums to 1
+Z = weights @ X                           # (3, 2) new vectors
+
+print(weights)    # matches Figure 2
+print(Z)          # first row: tensor([0.4725, 1.3808])
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item Attention replaces each vector by a \textbf{weighted average} of the
+        vectors in the sequence, so that each one gains context.
+  \item For a time series, distance-based weights (smoothing) are reasonable;
+        for language, the weights must depend on meaning.
+  \item \textbf{Self-attention} computes the weights from the tokens: dot
+        product scores, a softmax per row, then a weighted sum,
+        $\mathbf{Z} = \operatorname{softmax}(\bX \bX^\top)\, \bX$.
+  \item It handles any length, connects any two tokens in one step, and runs
+        in parallel.
+  \item This simple version has no weights to learn and ignores order. Position
+        embeddings (Section 6.1) fix the order; queries, keys and values
+        (Section 6.3) add the weights.
+\end{itemize}
+
+\end{document}

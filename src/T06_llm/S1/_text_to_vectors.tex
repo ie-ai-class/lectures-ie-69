@@ -1,0 +1,451 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  word/.style={draw=gray!70, fill=white, rounded corners=2pt,
+      minimum height=0.6cm, inner xsep=4pt, font=\small\sffamily},
+  stage/.style={draw=mainblue, fill=boxbg, thick, rounded corners=4pt,
+      minimum height=1.0cm, text width=2.6cm, align=center, font=\small},
+  data/.style={draw=orange!70!black, fill=notebg, thick, rounded corners=4pt,
+      minimum height=1.0cm, text width=2.6cm, align=center, font=\small},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.1: From Text to Vectors}} \\[0.3em]
+  {\large\itshape Tokens, Training Pairs and Embeddings} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item In Chapter 5 we built recurrent networks that read a sequence one step
+        at a time.
+  \item We ended with attention and the Transformer, the architecture behind
+        every modern \textbf{large language model} (LLM).
+  \item In this chapter we build a small GPT-style LLM, piece by piece,
+        following Raschka's book \emph{Build a Large Language Model (From
+          Scratch)}.
+  \item This first section prepares the data: how text becomes the vectors a
+        Transformer reads.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item What an LLM is, and the stages of building one.
+  \item Splitting text into tokens with byte pair encoding.
+  \item Turning a long text into many next-token training pairs.
+  \item Token embeddings and position embeddings.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{What Is an LLM?}
+
+\begin{itemize}
+  \item An LLM is a neural network trained to \textbf{predict the next
+          token} of a text (Section 5.2).
+  \item ``Large'' refers to the number of parameters (millions to hundreds of
+        billions) and to the amount of training text (billions of words).
+  \item Almost all modern LLMs are \textbf{decoder-only Transformers}, the
+        design of OpenAI's GPT (Generative Pre-trained Transformer).
+  \item We will build \textbf{GPT-2 small} (2019), with 124 million
+        parameters. It is small enough to run on a laptop but has the same
+        design as today's models.
+\end{itemize}
+
+\paragraph{Stages of building and using an LLM.}
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=0.9cm]
+    \node[data] (raw) {large unlabelled text\\(books, web)};
+    \node[stage, right=of raw] (pre) {\textbf{pretraining}\\next-token
+      prediction};
+    \node[stage, right=of pre, fill=mainblue!20] (base) {\textbf{base
+        model}\\(foundation)};
+    \node[stage, above right=0.1cm and 0.9cm of base] (cls)
+    {\textbf{fine-tune}\\classifier};
+    \node[stage, below right=0.1cm and 0.9cm of base] (ins)
+    {\textbf{fine-tune}\\assistant};
+    \draw[->, thick] (raw) -- (pre);
+    \draw[->, thick] (pre) -- (base);
+    \draw[->, thick] (base) -- (cls.west);
+    \draw[->, thick] (base) -- (ins.west);
+    \node[data, above=0.4cm of cls, text width=2.2cm, minimum height=0.6cm,
+      font=\scriptsize] (d1) {labelled examples};
+    \node[data, below=0.4cm of ins, text width=2.2cm, minimum height=0.6cm,
+      font=\scriptsize] (d2) {instruction--answer pairs};
+    \draw[->, thick] (d1) -- (cls);
+    \draw[->, thick] (d2) -- (ins);
+  \end{tikzpicture}
+  \caption{The stages of an LLM (after Raschka, Chapter 1). Pretraining is
+    expensive and done once; fine-tuning is cheap and done per task.}
+  \label{fig:stages}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Pretraining} needs no labels: the next token of the text
+        \emph{is} the label. This is called \textbf{self-supervised}
+        learning.
+  \item The result, a \textbf{base model}, can continue any text but does not
+        yet follow instructions.
+  \item \textbf{Fine-tuning} adapts it with a small labelled dataset: for
+        example, a spam classifier, or an assistant that answers questions.
+\end{itemize}
+
+\paragraph{The plan of this chapter.}
+\begin{itemize}
+  \item 6.1: text to vectors (this section).
+  \item 6.2: self-attention, the core idea, without any weights.
+  \item 6.3: queries, keys, values; causal and multi-head attention.
+  \item 6.4: the Transformer block and the full GPT model.
+  \item 6.5: pretraining and generating text.
+  \item 6.6: fine-tuning for classification and for instructions.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Tokenizing Text}
+
+\begin{itemize}
+  \item A network needs numbers, so we first split text into
+        \textbf{tokens} and give each token an ID.
+  \item Two simple options both have problems:
+        \begin{itemize}
+          \item \textbf{Words}: the vocabulary is huge, and any word not seen
+                in training (a typo, a new product name) cannot be read.
+          \item \textbf{Characters} (Chapter 5): a small vocabulary, but very
+                long sequences, and each character carries little meaning.
+        \end{itemize}
+  \item GPT uses a middle way: \textbf{subword} tokens built by
+        \textbf{byte pair encoding} (BPE).
+\end{itemize}
+
+\paragraph{Byte pair encoding.}
+\begin{itemize}
+  \item Start with single characters as the vocabulary.
+  \item Count every pair of neighbouring tokens in the training text.
+  \item \textbf{Merge} the most frequent pair into a new token.
+  \item Repeat until the vocabulary has the size you want.
+  \item Frequent words become one token; rare words are split into pieces;
+        nothing is ever ``unknown'', because single characters (bytes) are
+        always available.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad Byte pair encoding by hand}
+  A tiny corpus has these words and counts:
+  \[
+    \tok{hug} \times 10, \quad \tok{pug} \times 5, \quad \tok{pun} \times 12,
+    \quad \tok{bun} \times 4, \quad \tok{hugs} \times 5.
+  \]
+  Start from characters: \tok{h u g}, \tok{p u g}, \tok{p u n}, \tok{b u n},
+  \tok{h u g s}.
+  \begin{enumerate}[label=(\alph*)]
+    \item Count the pairs (each word adds its own count):
+          \vspace{0.2cm}
+          \begin{center}
+            \renewcommand{\arraystretch}{1.3}
+            \begin{tabular}{lcccccc}
+              \toprule
+              Pair  & \tok{h u} & \tok{u g}          & \tok{p u}          & \tok{u n}          & \tok{b u} & \tok{g s}         \\
+              \midrule
+              Count & $15$      & $\sol[0.9cm]{20}$  & $\sol[0.9cm]{17}$  & $\sol[0.9cm]{16}$  & $4$       & $\sol[0.9cm]{5}$  \\
+              \bottomrule
+            \end{tabular}
+          \end{center}
+    \item Merge 1 is $\sol[1.5cm]{\tok{u g}}$. The words become
+          \tok{h ug}, \tok{p ug}, \tok{p u n}, \tok{b u n}, \tok{h ug s}.
+    \item Recount. Merge 2 is $\sol[1.5cm]{\tok{u n}}$ (count
+          $\sol[0.8cm]{16}$), and merge 3 is $\sol[1.5cm]{\tok{h ug}}$
+          (count $\sol[0.8cm]{15}$).
+    \item After three merges, \tok{hugs} is split into
+          $\sol[3cm]{\tok{hug} + \tok{s}}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item GPT-2's tokenizer was built this way on a large web corpus.
+  \item It has \textbf{50\,257} tokens: 256 single bytes, 50\,000 merges,
+        and one special token, \texttt{<|endoftext|>}, which marks the boundary
+        between two documents.
+  \item A rough rule for English: one token is about $3/4$ of a word.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://tiktokenizer.vercel.app} (choose
+  \texttt{gpt2})
+  \begin{itemize}
+    \item Type an English sentence and a Thai sentence of similar meaning.
+    \item Compare the number of tokens. Why might Thai need more?
+    \item API prices and context limits are counted in tokens, so this
+          matters in practice.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{From One Long Text to Many Training Pairs}
+
+\begin{itemize}
+  \item After tokenizing, a book is one long list of token IDs.
+  \item A GPT reads a fixed-size window of $T$ tokens, the
+        \textbf{context length} ($T = 1024$ for GPT-2).
+  \item The \textbf{target} is the same window shifted one token to the
+        right.
+  \item So one window gives $T$ predictions at once: after token 1, predict
+        token 2; after tokens 1--2, predict token 3; and so on.
+  \item Slide the window along the text to make many such pairs.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1.05cm, y=0.8cm]
+    \foreach \w [count=\i] in {The, sky, is, blue, and, the} {
+        \node[word, minimum width=0.9cm] at (\i,0) {\w};
+      }
+    \draw[thick, mainblue, rounded corners] (0.45,0.45) rectangle (4.55,-0.45);
+    \draw[thick, orange!80!black, rounded corners, dashed]
+    (1.45,0.6) rectangle (5.55,-0.6);
+    \node[font=\small, mainblue, anchor=east] at (0.3,0) {input $x$};
+    \node[font=\small, orange!80!black, anchor=west] at (6.6,0)
+    {target $y$ (shifted by 1)};
+    \foreach \i/\c/\t in {1/The/sky, 2/The sky/is, 3/The sky is/blue,
+        4/The sky is blue/and} {
+        \node[font=\scriptsize\sffamily, anchor=east] at (4.2,-0.6-\i*0.55)
+        {\c};
+        \node[font=\scriptsize, anchor=west] at (4.3,-0.6-\i*0.55)
+        {$\to$ \textsf{\textbf{\t}}};
+      }
+  \end{tikzpicture}
+  \caption{One window of $T = 4$ tokens and its target. The window contains
+    four next-token prediction tasks.}
+  \label{fig:window}
+\end{figure}
+
+\begin{stepbox}{Exercise 2 \quad Building training pairs}
+  A text is tokenized into the IDs
+  \[
+    12,\ 7,\ 33,\ 5,\ 19,\ 41,\ 8.
+  \]
+  Use context length $T = 4$ and stride $1$ (move the window by one token).
+  \vspace{0.2cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.4}
+    \begin{tabular}{ccc}
+      \toprule
+      Row & Input $x$                          & Target $y$                         \\
+      \midrule
+      1   & $(12,\ 7,\ 33,\ 5)$                & $\sol[3cm]{(7,\ 33,\ 5,\ 19)}$     \\
+      2   & $\sol[3cm]{(7,\ 33,\ 5,\ 19)}$     & $\sol[3cm]{(33,\ 5,\ 19,\ 41)}$    \\
+      3   & $\sol[3cm]{(33,\ 5,\ 19,\ 41)}$    & $\sol[3cm]{(5,\ 19,\ 41,\ 8)}$     \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.2cm}
+  In row 1, after reading $12, 7$ the model must predict
+  $\sol[1cm]{33}$. The three rows give $\sol[1cm]{12}$ predictions in total.
+\end{stepbox}
+
+\begin{itemize}
+  \item This is the same idea as the \tok{hello} pairs of Section 5.2.
+  \item The difference: an RNN must process the positions one after another;
+        a Transformer computes all $T$ predictions of a row in parallel
+        (Section 6.3).
+  \item The \textbf{stride} controls overlap. A stride equal to $T$ gives
+        non-overlapping windows, which reduces overfitting.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Token Embeddings}
+
+\begin{itemize}
+  \item Each token ID is turned into a vector of length $d$, the
+        \textbf{embedding dimension} ($d = 768$ for GPT-2 small).
+  \item The vectors are stored in a table with one row per token, $V \times
+          d$.
+  \item Looking up row $k$ is the same as multiplying a one-hot vector by the
+        table (Section 5.2).
+  \item The table is learned with the rest of the network.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad How big are the embedding tables?}
+  GPT-2 small has $V = 50\,257$ tokens, $d = 768$ and context length
+  $T = 1024$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Token embedding table: $\sol[6cm]{50\,257 \times 768 = 38\,597\,376}$
+          parameters.
+    \item A window of $T = 4$ tokens becomes a matrix of shape
+          $\sol[2cm]{4 \times 768}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item About 31\% of GPT-2 small's 124M parameters are in this one table.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Position Embeddings}
+
+\begin{itemize}
+  \item An RNN knows the order of the tokens because it reads them in order.
+  \item The attention mechanism of the next section does \textbf{not}: it
+        treats its inputs as a set (Video 1 of the Algorithm Whiteboard
+        series).
+  \item So we add information about position to each token vector:
+\end{itemize}
+\begin{resultbox}
+  \[
+    \bx_i = \underbrace{\text{TokEmb}[\text{token}_i]}_{\text{what}}
+    + \underbrace{\text{PosEmb}[i]}_{\text{where}},
+    \qquad i = 1, \dots, T
+  \]
+  Both tables are learned. The position table has one row per position:
+  $T \times d$.
+\end{resultbox}
+
+\begin{stepbox}{Exercise 4 \quad Who bites whom?}
+  Use 2-D embeddings:
+  $\tok{dog} = (1,\, 0)$, $\tok{bites} = (0,\, 1)$, $\tok{man} = (1,\, 1)$,
+  and position vectors
+  $\text{pos}_1 = (0.1,\, 0)$, $\text{pos}_2 = (0,\, 0.1)$,
+  $\text{pos}_3 = (0.2,\, 0.2)$.
+  \begin{enumerate}[label=(\alph*)]
+    \item \tok{dog bites man}: \quad
+          $\bx_1 = \sol[2cm]{(1.1,\ 0)}$, \quad
+          $\bx_2 = \sol[2cm]{(0,\ 1.1)}$, \quad
+          $\bx_3 = \sol[2cm]{(1.2,\ 1.2)}$
+    \item \tok{man bites dog}: \quad
+          $\bx_1 = \sol[2cm]{(1.1,\ 1)}$, \quad
+          $\bx_2 = \sol[2cm]{(0,\ 1.1)}$, \quad
+          $\bx_3 = \sol[2cm]{(1.2,\ 0.2)}$
+    \item \emph{Without} position vectors, the two sentences contain the same
+          set of vectors: $\sol[4cm]{\{(1,0),\ (0,1),\ (1,1)\}}$. A model that
+          treats its input as a set could not tell them apart.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{stepbox}{Exercise 5 \quad The position table}
+  GPT-2 small has context length $1024$ and $d = 768$. The position table
+  has $\sol[5cm]{1024 \times 768 = 786\,432}$ parameters.
+  What happens if we give it a text of $2000$ tokens?
+  \quad $\sol[6cm]{\text{no row for position 1025 and beyond: it must be cut}}$
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Learned or fixed?}
+  \begin{itemize}
+    \item GPT-2 \emph{learns} its position table, like the token table.
+    \item The original Transformer (2017) used fixed sine and cosine waves
+          of different frequencies instead, with no parameters to learn.
+    \item Many newer models use \emph{rotary} position embeddings (RoPE),
+          which rotate the query and key vectors by an angle that depends on
+          position.
+    \item All of them answer the same need: give attention a sense of order.
+  \end{itemize}
+\end{notebox}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[>=Stealth, x=1cm, y=1cm]
+    \node[font=\small] (txt) at (0,0) {``The sky is''};
+    \node[draw=gray!70, rounded corners, font=\small, align=center] (tk) at
+    (3,0) {tokenizer\\(BPE)};
+    \node[font=\small] (ids) at (6,0) {$(\text{ID}_1,\ \text{ID}_2,\ \text{ID}_3)$};
+    \node[draw=mainblue, fill=boxbg, rounded corners, font=\small,
+      align=center] (te) at (9.2,0.7) {token emb.};
+    \node[draw=mainblue, fill=boxbg, rounded corners, font=\small,
+      align=center] (pe) at (9.2,-0.7) {position emb.};
+    \node[circle, draw, thick, inner sep=1pt] (plus) at (11.2,0) {$+$};
+    \node[font=\small, align=center] (out) at (13.3,0) {$3 \times 768$\\to
+      the GPT};
+    \draw[->, thick] (txt) -- (tk);
+    \draw[->, thick] (tk) -- (ids);
+    \draw[->, thick] (ids.east) -- (te.west);
+    \draw[->, thick] (ids.east) -- node[below, font=\scriptsize] {1, 2, 3}
+    (pe.west);
+    \draw[->, thick] (te) -- (plus);
+    \draw[->, thick] (pe) -- (plus);
+    \draw[->, thick] (plus) -- (out);
+  \end{tikzpicture}
+  \caption{The input pipeline of a GPT.}
+  \label{fig:pipeline}
+\end{figure}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://bbycroft.net/llm}
+  \begin{itemize}
+    \item A 3-D walk through a tiny GPT. The first steps show exactly this
+          pipeline: the token and position tables, a lookup, and the sum.
+    \item We will come back to it in Section 6.4 for the rest of the model.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{itemize}
+  \item You do not need to write this yourself; read it and match each line
+        to a step above.
+\end{itemize}
+
+\begin{codebox}
+import tiktoken, torch, torch.nn as nn
+
+tokenizer = tiktoken.get_encoding("gpt2")          # GPT-2's BPE tokenizer
+ids = tokenizer.encode("The sky is blue and the sun is bright.")
+print(ids)                                         # list of token IDs
+print(tokenizer.decode(ids))                       # back to text
+
+# Sliding window: input x and target y (shifted by one)
+T, stride = 4, 1
+pairs = [(ids[i:i+T], ids[i+1:i+T+1])
+         for i in range(0, len(ids) - T, stride)]
+
+# Token embedding + position embedding
+tok_emb = nn.Embedding(50257, 768)                 # V x d table
+pos_emb = nn.Embedding(1024, 768)                  # T_max x d table
+x = torch.tensor([pairs[0][0]])                    # shape (1, 4)
+h = tok_emb(x) + pos_emb(torch.arange(T))          # shape (1, 4, 768)
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item An LLM is a next-token predictor. It is \textbf{pretrained} on
+        unlabelled text and then \textbf{fine-tuned} for a task.
+  \item Text is split into subword tokens by \textbf{byte pair encoding},
+        which repeatedly merges the most frequent neighbouring pair. GPT-2
+        has 50\,257 tokens.
+  \item A long text becomes many training rows: a window of $T$ tokens and
+        the same window shifted by one. Each row holds $T$ predictions.
+  \item Each token is looked up in a learned \textbf{token embedding} table
+        ($V \times d$).
+  \item Attention ignores order, so a learned \textbf{position embedding}
+        ($T \times d$) is added to every token vector.
+  \item The result, a $T \times d$ matrix, is the input to the Transformer.
+\end{itemize}
+
+\end{document}

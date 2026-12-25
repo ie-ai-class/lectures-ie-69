@@ -1,0 +1,540 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+\newcommand{\LN}{\operatorname{LN}}
+\newcommand{\MHA}{\operatorname{MHA}}
+\newcommand{\FFN}{\operatorname{FFN}}
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+  blk/.style={draw=mainblue, fill=boxbg, thick, rounded corners=3pt,
+      minimum width=3.4cm, minimum height=0.6cm, font=\small},
+  nrm/.style={draw=green!50!black, fill=greenbg, thick, rounded corners=3pt,
+      minimum width=3.4cm, minimum height=0.5cm, font=\small},
+  emb/.style={draw=orange!70!black, fill=notebg, thick, rounded corners=3pt,
+      minimum width=3.4cm, minimum height=0.6cm, font=\small},
+  addc/.style={circle, draw, thick, inner sep=0.5pt, font=\small},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.4: The Transformer Block and GPT}} \\[0.3em]
+  {\large\itshape Assembling a Complete Language Model} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item We now have all the inputs (Section 6.1) and the key layer,
+        multi-head causal attention (Section 6.3).
+  \item A Transformer wraps this layer into a \textbf{block} with three more
+        ingredients: layer normalisation, a feed-forward network, and
+        residual connections.
+  \item Stacking blocks and adding an output layer gives a complete
+        \textbf{GPT} model.
+  \item We follow video 4 of the Algorithm Whiteboard series
+        (\emph{Transformers}) and Chapter 4 of Raschka's book.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item From the 2017 paper to GPT: why we keep only the decoder.
+  \item The three new ingredients, each by hand.
+  \item The full GPT, and counting its 124 million parameters.
+  \item Generating text.
+  \item RNN versus Transformer, one last time.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{From the Paper to GPT}
+
+\begin{itemize}
+  \item The Transformer was introduced in ``\emph{Attention Is All You
+          Need}'' (Vaswani et al., 2017) for translation.
+  \item Like the seq2seq models of Section 5.5, it has an
+        \textbf{encoder} that reads the source sentence and a
+        \textbf{decoder} that writes the translation.
+  \item Video 4 walks through the paper's diagram and focuses on the encoder.
+  \item \textbf{GPT keeps only the decoder}, and drops the decoder's link to
+        the encoder:
+        \begin{itemize}
+          \item there is no source sentence, only the text so far;
+          \item every attention layer is \textbf{masked} (causal), so the
+                model can generate one token at a time.
+        \end{itemize}
+  \item This ``decoder-only'' design is used by GPT, Claude, Gemini, Llama and
+        almost every other modern LLM.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Side note: the encoder and BERT.}
+  \begin{itemize}
+    \item An encoder block is the same as a GPT block, but its attention is
+          \emph{not} masked: every token sees the whole text, in both
+          directions.
+    \item So an encoder cannot generate text, but it gives each token a
+          vector with context from both sides.
+    \item \textbf{BERT} (Google, 2018) is an encoder-only model. It is
+          trained by hiding random words and predicting them.
+    \item Encoders are used for classification and search, where the whole
+          text is available. Video 4's examples (intent and entity
+          recognition in chatbots) are of this kind.
+    \item \textbf{Try it}: exBERT
+          (\url{https://huggingface.co/spaces/exbert-project/exbert}) shows
+          BERT's unmasked attention: a token can attend to words after it.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Transformer Block}
+
+\begin{resultbox}
+  One GPT block (GPT-2 style), applied to the $T \times d$ input $\bx$:
+  \[
+    \begin{aligned}
+      \bx & \leftarrow \bx + \MHA\big(\LN_1(\bx)\big)
+          & & \text{tokens exchange information} \\
+      \bx & \leftarrow \bx + \FFN\big(\LN_2(\bx)\big)
+          & & \text{each token is processed on its own}
+    \end{aligned}
+  \]
+  The output has the same shape as the input, so blocks can be stacked.
+\end{resultbox}
+
+\begin{itemize}
+  \item \textbf{Attention} mixes information \emph{between} tokens.
+  \item The \textbf{feed-forward network} works on each token separately:
+        it ``thinks about'' what the token has collected.
+  \item $\LN$ keeps the numbers in a stable range; the $\bx + \dots$ parts
+        are the residual connections.
+  \item Video 4 shows the original order, ``Add \& Norm'' \emph{after} each
+        layer. GPT-2 moved the norm \emph{before} each layer (``pre-norm''),
+        which trains more stably.
+\end{itemize}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Layer Normalisation}
+
+\begin{itemize}
+  \item Through many layers, the values in a token's vector can drift to
+        very large or very small sizes, which makes training unstable.
+  \item \textbf{Layer normalisation} rescales each token's vector to mean $0$
+        and variance $1$:
+        \[
+          \LN(\bx) = \boldsymbol{\gamma} \odot \frac{\bx - \mu}{\sqrt{\sigma^2
+              + \varepsilon}} + \boldsymbol{\beta},
+        \]
+        where $\mu$ and $\sigma^2$ are the mean and variance of the $d$
+        entries of $\bx$, and $\varepsilon$ is a tiny number to avoid division
+        by zero.
+  \item $\boldsymbol{\gamma}$ (scale) and $\boldsymbol{\beta}$ (shift) are
+        learned, $d$ each. At the start, $\boldsymbol{\gamma} = \mathbf{1}$
+        and $\boldsymbol{\beta} = \mathbf{0}$.
+  \item It works on each token separately, unlike the batch normalisation
+        used in CNNs.
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad Layer normalisation by hand}
+  A token vector is $\bx = (1,\ 2,\ 3,\ 6)$. Take $\boldsymbol{\gamma} =
+    \mathbf{1}$, $\boldsymbol{\beta} = \mathbf{0}$ and $\varepsilon = 0$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Mean: $\mu = \sol[3cm]{(1+2+3+6)/4 = 3}$
+    \item Variance:
+          $\sigma^2 = \sol[6.5cm]{(4 + 1 + 0 + 9)/4 = 3.5}$, so
+          $\sigma = \sol[1.5cm]{1.871}$
+    \item Normalised:
+          $\LN(\bx) = \bigl(\sol[1.2cm]{-1.069},\ \sol[1.2cm]{-0.535},\
+            \sol[0.8cm]{0},\ \sol[1.2cm]{1.604}\bigr)$
+    \item Check: the result has mean $\sol[0.8cm]{0}$.
+  \end{enumerate}
+\end{stepbox}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{The Feed-Forward Network}
+
+\begin{itemize}
+  \item A small MLP (Section 3.6), applied to each token's vector on its own:
+        \[
+          \FFN(\bx) = \operatorname{GELU}(\bx \bW_1 + \bb_1)\, \bW_2 + \bb_2 .
+        \]
+  \item It first \textbf{expands} to $4d$ ($768 \to 3072$), then
+        \textbf{contracts} back to $d$.
+  \item The wide middle layer gives the model room to compute; much of an
+        LLM's stored ``knowledge'' is thought to sit in these layers.
+\end{itemize}
+
+\paragraph{GELU.}
+\begin{itemize}
+  \item GPT uses \textbf{GELU} instead of ReLU (Section 3.6):
+        \[
+          \operatorname{GELU}(x) \approx 0.5\,x\left(1 + \tanh\!\left[
+            \sqrt{2/\pi}\,\big(x + 0.044715\,x^3\big)\right]\right).
+        \]
+  \item It looks like ReLU, but it is smooth, and slightly negative for
+        small negative $x$, so the gradient is never exactly zero.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad GELU versus ReLU, and the FFN size}
+  \begin{enumerate}[label=(\alph*)]
+    \item Fill in (GELU values are given to three decimals):
+          \vspace{0.2cm}
+          \begin{center}
+            \renewcommand{\arraystretch}{1.3}
+            \begin{tabular}{lccccc}
+              \toprule
+              $x$                       & $-2$     & $-1$     & $0$              & $1$     & $2$              \\
+              \midrule
+              $\operatorname{ReLU}(x)$  & $\sol[0.8cm]{0}$ & $\sol[0.8cm]{0}$ & $\sol[0.8cm]{0}$ & $\sol[0.8cm]{1}$ & $\sol[0.8cm]{2}$ \\
+              $\operatorname{GELU}(x)$  & $-0.045$ & $-0.159$ & $\sol[0.8cm]{0}$ & $0.841$ & $1.955$          \\
+              \bottomrule
+            \end{tabular}
+          \end{center}
+    \item Parameters of one FFN in GPT-2 small ($d = 768$):
+          \[
+            \underbrace{(768 \times 3072 + 3072)}_{\text{expand}}
+            + \underbrace{(3072 \times 768 + 768)}_{\text{contract}}
+            = \sol[2.5cm]{4\,722\,432}
+          \]
+    \item Compare the attention layer (Section 6.3, $2\,360\,064$): the FFN
+          is about $\sol[1cm]{2}$ times larger.
+  \end{enumerate}
+\end{stepbox}
+
+% ──────────────────────────────────────────────────────────────────────────────
+\subsection{Residual Connections}
+
+\begin{itemize}
+  \item Each layer adds its result to its input: $\bx \leftarrow \bx +
+          F(\bx)$.
+  \item Video 4's argument: the gradient reaches the earlier layers along two
+        paths, through $F$, and \emph{around} it, unchanged.
+  \item With many blocks stacked, the path around every block keeps the
+        gradient from vanishing.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad Twelve layers, with and without a shortcut}
+  Suppose each layer, on its own, passes back only $1\%$ of the gradient
+  ($F' = 0.01$).
+  \begin{enumerate}[label=(\alph*)]
+    \item Without residuals, through 12 layers: $0.01^{12} =
+            \sol[2cm]{10^{-24}}$
+    \item With residuals, each layer passes back $1 + F' = 1.01$. Through 12
+          layers: $1.01^{12} \approx \sol[1.5cm]{1.127}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{patternbox}
+  \textbf{The same idea, three times.}
+  \begin{itemize}
+    \item ResNet (Section 4.4): $\mathbf{y} = \bx + F(\bx)$ across layers.
+    \item LSTM (Section 5.4): $C_t = f_t C_{t-1} + i_t \tilde C_t$ across
+          time.
+    \item Transformer: $\bx + \MHA(\LN(\bx))$ and $\bx + \FFN(\LN(\bx))$ in
+          every block.
+  \end{itemize}
+  An additive path lets information and gradients pass through a very deep
+  network.
+\end{patternbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Complete GPT}
+
+\begin{minipage}{0.42\textwidth}
+  \centering
+  \begin{tikzpicture}[>=Stealth, node distance=0.35cm]
+    \node[font=\small] (in) {token IDs ($T$)};
+    \node[emb, above=of in] (emb) {token + position emb.};
+    \node[nrm, above=0.7cm of emb] (ln1) {LayerNorm 1};
+    \node[blk, above=of ln1] (att) {masked multi-head attn};
+    \node[addc, above=of att] (a1) {$+$};
+    \node[nrm, above=of a1] (ln2) {LayerNorm 2};
+    \node[blk, above=of ln2] (ff) {feed-forward (GELU)};
+    \node[addc, above=of ff] (a2) {$+$};
+    \node[nrm, above=0.7cm of a2] (lnf) {final LayerNorm};
+    \node[emb, above=of lnf] (head) {linear head $\to V$};
+    \node[font=\small, above=of head] (out) {logits ($T \times V$)};
+    \draw[->, thick] (in) -- (emb);
+    \draw[->, thick] (emb) -- (ln1);
+    \draw[->, thick] (ln1) -- (att);
+    \draw[->, thick] (att) -- (a1);
+    \draw[->, thick] (a1) -- (ln2);
+    \draw[->, thick] (ln2) -- (ff);
+    \draw[->, thick] (ff) -- (a2);
+    \draw[->, thick] (a2) -- (lnf);
+    \draw[->, thick] (lnf) -- (head);
+    \draw[->, thick] (head) -- (out);
+    % residual paths
+    \draw[->, thick, red!70!black] ($(emb.north)!0.5!(ln1.south)$) -- ++(-2.1,0)
+    |- (a1.west);
+    \draw[->, thick, red!70!black] ($(a1.north)!0.5!(ln2.south)$) -- ++(-2.1,0)
+    |- (a2.west);
+    % block brace
+    \draw[brace] ($(ln1.east |- a2.north)+(0.2,0.2)$) -- node[right=4pt, font=\small,
+      align=left] {block\\$\times 12$} ($(ln1.east)+(0.2,-0.3)$);
+  \end{tikzpicture}
+\end{minipage}%
+\begin{minipage}{0.56\textwidth}
+  \begin{itemize}
+    \item \textbf{Input}: token IDs $\to$ token embedding + position
+          embedding (Section 6.1).
+    \item \textbf{Blocks}: $N$ identical blocks, each with its own weights.
+          GPT-2 small: $N = 12$.
+    \item \textbf{Final LayerNorm}.
+    \item \textbf{Output head}: a linear layer from $d$ to $V$ (no bias),
+          giving one logit per vocabulary token at every position.
+    \item Red arrows: the residual connections.
+  \end{itemize}
+  \vspace{0.3cm}
+  \textbf{GPT-2 small configuration:}
+  \begin{itemize}
+    \item vocabulary $V = 50\,257$
+    \item context length $T = 1024$
+    \item embedding size $d = 768$
+    \item heads $h = 12$, layers $N = 12$
+    \item dropout $0.1$
+  \end{itemize}
+\end{minipage}
+
+\vspace{0.5cm}
+
+\begin{stepbox}{Exercise 4 \quad Counting GPT-2 small, step by step}
+  Use the counts from Sections 6.1 and 6.3 and Exercise 2.
+  \vspace{0.2cm}
+  \begin{center}
+    \renewcommand{\arraystretch}{1.35}
+    \begin{tabular}{lr}
+      \toprule
+      Part                                            & Parameters                 \\
+      \midrule
+      Token embedding ($50\,257 \times 768$)          & $38\,597\,376$             \\
+      Position embedding ($1024 \times 768$)          & $786\,432$                 \\
+      \midrule
+      One block: attention                            & $2\,360\,064$              \\
+      One block: feed-forward                         & $\sol[2.5cm]{4\,722\,432}$ \\
+      One block: two LayerNorms ($2 \times 2 \times 768$)
+                                                      & $\sol[2cm]{3\,072}$        \\
+      One block: total                                & $\sol[2.5cm]{7\,085\,568}$ \\
+      12 blocks                                       & $\sol[2.5cm]{85\,026\,816}$ \\
+      \midrule
+      Final LayerNorm                                 & $\sol[1.5cm]{1\,536}$      \\
+      Output head ($768 \times 50\,257$)              & $\sol[2.5cm]{38\,597\,376}$ \\
+      \midrule
+      \textbf{Total}                                  & $\sol[3cm]{163\,009\,536}$ \\
+      \bottomrule
+    \end{tabular}
+  \end{center}
+  \vspace{0.2cm}
+  \begin{enumerate}[label=(\alph*)]
+    \item GPT-2 is advertised as 124M. The difference: GPT-2 uses
+          \textbf{weight tying}, the output head reuses the token embedding
+          table. Subtract it: $\sol[6cm]{163\,009\,536 - 38\,597\,376 =
+              124\,412\,160}$.
+    \item Stored as 32-bit numbers (4 bytes each), the 124M model needs about
+          $\sol[2cm]{498}$ MB.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item Most parameters sit in the feed-forward layers and in the embedding
+        table.
+  \item Larger GPT-2 models only change $d$, $h$ and $N$: GPT-2 XL has
+        $d = 1600$, $h = 25$, $N = 48$, about 1.5 billion parameters.
+\end{itemize}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://bbycroft.net/llm}
+  \begin{itemize}
+    \item Follow one token through a tiny GPT (\emph{nano-gpt}): embedding,
+          LayerNorm, attention, residual, feed-forward, residual, \dots,
+          output.
+    \item Match each stage to the equations of Section 2.
+    \item Then switch to GPT-2 and GPT-3 to see the same design at a much
+          larger scale.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Generating Text}
+
+\begin{itemize}
+  \item The model outputs logits for \emph{every} position ($T \times V$).
+  \item For generation, only the \textbf{last} row matters: the prediction
+        after the whole text so far.
+  \item The loop (as in Section 5.2):
+        \begin{enumerate}[nosep]
+          \item feed the token IDs so far;
+          \item take the last row of logits and pick the next token;
+          \item append it, and repeat.
+        \end{enumerate}
+  \item If the text grows past the context length, keep only the last $T$
+        tokens.
+\end{itemize}
+
+\begin{stepbox}{Exercise 5 \quad Picking the next token}
+  The text so far is ``\emph{The sky is}''. In a tiny vocabulary, the last
+  row of logits is
+  \[
+    (\tok{blue},\ \tok{clear},\ \tok{red},\ \tok{the}) = (3.1,\ 2.0,\ 0.5,\
+    -1.0).
+  \]
+  \begin{enumerate}[label=(\alph*)]
+    \item Softmax probabilities:
+          $(\sol[1.2cm]{0.702},\ \sol[1.2cm]{0.234},\ \sol[1.2cm]{0.052},\
+            \sol[1.2cm]{0.012})$
+    \item Greedy decoding picks $\sol[1.5cm]{\tok{blue}}$. The new input is
+          ``\emph{The sky is blue}''.
+    \item For greedy decoding, do we need the softmax at all?
+          \quad $\sol[6cm]{\text{no: the largest logit is the most probable}}$
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item An \emph{untrained} model has random weights, so it produces random
+        tokens. Training is Section 6.5.
+  \item Better decoding (temperature, top-$k$) is also in Section 6.5.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{RNN versus Transformer}
+
+\begin{itemize}
+  \item Video 4 ends by comparing a recurrent chain with multi-head
+        attention. Combined with Section 5.5:
+\end{itemize}
+
+\begin{center}
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{>{\raggedright\arraybackslash}p{4.2cm}
+    >{\raggedright\arraybackslash}p{4.6cm}
+    >{\raggedright\arraybackslash}p{4.6cm}}
+    \toprule
+                                       & RNN / LSTM                          & Transformer                              \\
+    \midrule
+    Context from other tokens          & through the hidden state, step by step
+                                       & attention, directly                                                            \\
+    Training over $T$ positions        & sequential                          & parallel                                 \\
+    Path from token 1 to token $T$     & $T - 1$ steps                       & $1$ step                                 \\
+    Cost per layer                     & grows like $T$                      & grows like $T^2$                         \\
+    Order                              & built in                            & needs position embeddings                \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\begin{notebox}
+  \textbf{Transformers for demand forecasting.}
+  \begin{itemize}
+    \item A causal Transformer over weekly demand can attend from this week
+          straight to the same week last year: a path of $1$ step, compared
+          with $52$ steps through an RNN (Section 5.3).
+    \item Time-series Transformers (and pretrained ``foundation models'' for
+          forecasting) are an active area. For short, noisy demand series,
+          simple methods and LSTMs are still strong baselines.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{itemize}
+  \item A compact version of Raschka's Chapter 4, using the
+        \texttt{MultiHeadAttention} class of Section 6.3. Find each part of
+        the figure in Section 3.
+\end{itemize}
+
+\begin{codebox}
+import torch, torch.nn as nn
+
+GPT_CONFIG_124M = {"vocab_size": 50257, "context_length": 1024,
+                   "emb_dim": 768, "n_heads": 12, "n_layers": 12,
+                   "drop_rate": 0.1}
+
+class TransformerBlock(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        d = cfg["emb_dim"]
+        self.ln1, self.ln2 = nn.LayerNorm(d), nn.LayerNorm(d)
+        self.att = MultiHeadAttention(d, cfg["n_heads"],
+                                      cfg["context_length"], cfg["drop_rate"])
+        self.ff = nn.Sequential(nn.Linear(d, 4*d), nn.GELU(),
+                                nn.Linear(4*d, d))
+        self.drop = nn.Dropout(cfg["drop_rate"])
+
+    def forward(self, x):
+        x = x + self.drop(self.att(self.ln1(x)))   # attention + residual
+        x = x + self.drop(self.ff(self.ln2(x)))    # feed-forward + residual
+        return x
+
+class GPTModel(nn.Module):
+    def __init__(self, cfg):
+        super().__init__()
+        d, V = cfg["emb_dim"], cfg["vocab_size"]
+        self.tok_emb = nn.Embedding(V, d)
+        self.pos_emb = nn.Embedding(cfg["context_length"], d)
+        self.drop = nn.Dropout(cfg["drop_rate"])
+        self.blocks = nn.Sequential(
+            *[TransformerBlock(cfg) for _ in range(cfg["n_layers"])])
+        self.ln_f = nn.LayerNorm(d)
+        self.head = nn.Linear(d, V, bias=False)
+
+    def forward(self, idx):                        # idx: (B, T) token IDs
+        T = idx.shape[1]
+        x = self.tok_emb(idx) + self.pos_emb(torch.arange(T))
+        x = self.blocks(self.drop(x))
+        return self.head(self.ln_f(x))             # logits: (B, T, V)
+
+model = GPTModel(GPT_CONFIG_124M)
+print(sum(p.numel() for p in model.parameters()))   # 163009536
+
+@torch.no_grad()
+def generate_greedy(model, idx, max_new_tokens, T_max=1024):
+    model.eval()                                   # switch off dropout
+    for _ in range(max_new_tokens):
+        logits = model(idx[:, -T_max:])            # keep the last T_max tokens
+        next_id = logits[:, -1, :].argmax(dim=-1, keepdim=True)
+        idx = torch.cat([idx, next_id], dim=1)     # append and repeat
+    return idx
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item GPT is a \textbf{decoder-only} Transformer: a stack of identical
+        blocks with masked self-attention. Encoders such as BERT use the same
+        block without the mask.
+  \item A block is $\bx \leftarrow \bx + \MHA(\LN(\bx))$, then
+        $\bx \leftarrow \bx + \FFN(\LN(\bx))$.
+  \item \textbf{LayerNorm} rescales each token vector to mean $0$ and
+        variance $1$; the \textbf{FFN} expands to $4d$ with GELU and contracts
+        back; \textbf{residuals} keep the gradient alive through deep stacks.
+  \item GPT-2 small: 12 blocks of $7.09$M parameters plus the embeddings,
+        $163$M in total, or $124$M with weight tying.
+  \item Text is generated from the last row of logits, one token at a time.
+  \item Compared with an RNN, a Transformer trains in parallel and connects
+        any two tokens in one step, at a cost that grows with $T^2$.
+\end{itemize}
+
+\end{document}

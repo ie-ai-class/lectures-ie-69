@@ -1,6 +1,6 @@
 # T06 LLM: Detailed Topic Plan
 
-Status: planning only. No LaTeX written yet. Each session becomes `src/T06_llm/S<k>/_<name>.tex`, like T04/T05.
+Status: all six sessions drafted for review (S1 `_text_to_vectors`, S2 `_self_attention`, S3 `_qkv_multihead`, S4 `_gpt_model`, S5 `_pretraining`, S6 `_finetuning`); not yet compiled. Each session becomes `src/T06_llm/S<k>/_<name>.tex`, like T04/T05.
 
 ## Decisions so far
 

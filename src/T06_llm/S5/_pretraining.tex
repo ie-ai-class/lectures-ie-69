@@ -1,0 +1,342 @@
+\documentclass[12pt, a4paper]{article}
+
+% ── Shared preamble (src/lecturenotes.sty) ────────────────────────────────────
+%   Packages, colors, boxes, \sol/\soleq and math macros all live in
+%   src/*.sty. \input@path points LaTeX two folders up to find them.
+\makeatletter
+\def\input@path{{../../}}
+\makeatother
+\usepackage{lecturenotes}
+
+% ── Local macros ──────────────────────────────────────────────────────────────
+\newcommand{\tok}[1]{\textsf{#1}}   % a word / token as the model sees it
+
+% ── Local TikZ styles (match T03–T05) ─────────────────────────────────────────
+\usetikzlibrary{decorations.pathreplacing}
+\tikzset{
+  layerlabel/.style={font=\small\itshape, gray},
+  brace/.style={decorate, decoration={brace, amplitude=4pt}, thick, gray},
+}
+
+% Bullet lists: one short sentence per item, little vertical space
+\setlist[itemize]{nosep}
+
+% ── Document ──────────────────────────────────────────────────────────────────
+\begin{document}
+
+\begin{center}
+  {\LARGE \textbf{Section 6.5: Pretraining}} \\[0.3em]
+  {\large\itshape Teaching GPT to Predict the Next Token} \\[0.5em]
+  {\large AI-IE Class --- Lecture Notes}%
+  \ifstudentmode
+    \quad {\normalsize\color{gray}[Student Copy]}%
+  \fi
+\end{center}
+
+\vspace{1em}
+\hrule
+\vspace{1.5em}
+
+\begin{itemize}
+  \item Section 6.4 built a complete GPT, but with random weights it writes
+        nonsense.
+  \item \textbf{Pretraining} teaches it language by next-token prediction on
+        unlabelled text (Section 6.1, Figure 1).
+  \item Nothing here is new in principle: it is the training loop of
+        Section 3.6 with the cross-entropy loss.
+  \item What is new is how we measure progress, how we turn predictions into
+        good text, and the enormous scale of real pretraining.
+  \item We follow Chapter 5 of Raschka's book.
+\end{itemize}
+
+\paragraph{Roadmap.}
+\begin{itemize}
+  \item The loss, and perplexity.
+  \item The training loop, and overfitting on a small text.
+  \item Decoding: temperature and top-$k$ sampling.
+  \item Saving and loading weights, and the cost of real pretraining.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Loss}
+
+\begin{itemize}
+  \item One training row is a window of $T$ token IDs and its target, the
+        same window shifted by one (Section 6.1).
+  \item The model outputs logits of shape $T \times V$: one softmax
+        distribution per position.
+  \item At each position, the loss is the cross-entropy of the correct next
+        token, $-\ln p(\text{target})$ (Section 5.2).
+  \item The loss of a batch is the \textbf{mean} over all positions of all
+        rows:
+        \[
+          L = -\frac{1}{B\,T} \sum_{b=1}^{B} \sum_{t=1}^{T}
+          \ln p_{b,t}(\text{target}_{b,t}).
+        \]
+\end{itemize}
+
+\begin{stepbox}{Exercise 1 \quad The loss of an untrained model}
+  An untrained GPT-2 gives every token about the same probability.
+  \begin{enumerate}[label=(\alph*)]
+    \item The probability of the correct token is about
+          $\sol[2.5cm]{1/50\,257}$.
+    \item So the loss starts at about
+          $L = \ln 50\,257 = \sol[1.5cm]{10.825}$.
+    \item A batch of $B = 2$ rows with $T = 256$ averages over
+          $\sol[1.2cm]{512}$ predictions.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item This is a useful check: if your first loss is far from $\ln V$,
+        something is wrong in your code.
+\end{itemize}
+
+\paragraph{Perplexity.}
+\begin{itemize}
+  \item A loss value is hard to interpret. \textbf{Perplexity} is easier:
+        \[
+          \text{perplexity} = e^{L}.
+        \]
+  \item Meaning: the model is as uncertain as if it were choosing uniformly
+        among that many tokens.
+  \item Untrained: perplexity $\approx V$. A perfect model: perplexity $1$.
+\end{itemize}
+
+\begin{stepbox}{Exercise 2 \quad Perplexity by hand}
+  At four positions, the model gives the correct tokens the probabilities
+  $0.5$, $0.25$, $0.5$ and $0.125$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Losses: $(\sol[1.2cm]{0.693},\ \sol[1.2cm]{1.386},\
+            \sol[1.2cm]{0.693},\ \sol[1.2cm]{2.079})$
+    \item Mean loss: $L = \sol[1.5cm]{1.213}$
+    \item Perplexity: $e^{1.213} = \sol[1.5cm]{3.364}$
+    \item Check: this is also $\bigl(1/(0.5 \times 0.25 \times 0.5 \times
+            0.125)\bigr)^{1/4} = 128^{1/4}$. The model is about as unsure as
+          choosing among $\sol[1cm]{3.4}$ tokens.
+  \end{enumerate}
+\end{stepbox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{The Training Loop}
+
+\begin{itemize}
+  \item The same loop as in Section 3.6:
+        \begin{enumerate}[nosep]
+          \item take a batch of rows;
+          \item forward pass, compute the loss;
+          \item backward pass;
+          \item update the weights with an optimizer.
+        \end{enumerate}
+  \item The optimizer is \textbf{AdamW}: Adam (Section 3.5) with
+        \emph{weight decay}, which gently pulls the weights towards zero to
+        reduce overfitting.
+  \item Hold back part of the text (e.g.\ 10\%) as a \textbf{validation set}
+        and track its loss too.
+  \item Every epoch, generate a short sample from a fixed prompt to see the
+        progress.
+\end{itemize}
+
+\paragraph{Training on one short story.}
+\begin{itemize}
+  \item Raschka trains the 124M model on one short story (``The Verdict'',
+        about 5\,000 tokens), with context length $256$, for 10 epochs.
+  \item This takes minutes on a laptop.
+  \item The training loss falls quickly; the samples move from repeated
+        commas to real words to sentences from the story.
+  \item But the validation loss stops improving early: the model is
+        \textbf{memorising} the story, not learning English.
+\end{itemize}
+
+\begin{figure}[H]
+  \centering
+  \begin{tikzpicture}[x=1.1cm, y=0.45cm]
+    \draw[->, thick, gray] (0,0) -- (10.6,0) node[right, font=\small] {epoch};
+    \draw[->, thick, gray] (0,0) -- (0,11) node[above, font=\small] {loss};
+    \foreach \e in {0,2,...,10} \node[font=\tiny, gray] at (\e,-0.6) {\e};
+    \foreach \l in {2,4,...,10} \node[font=\tiny, gray, anchor=east] at
+    (-0.1,\l) {\l};
+    \draw[very thick, mainblue, domain=0:10, samples=60, smooth]
+    plot (\x, {0.6 + 9.4*exp(-0.55*\x)});
+    \draw[very thick, orange!80!black, domain=0:10, samples=60, smooth]
+    plot (\x, {6.4 + 4.0*exp(-0.9*\x) + 0.03*\x*\x*exp(-0.05*\x)});
+    \node[font=\small, mainblue] at (8.6,1.6) {training};
+    \node[font=\small, orange!80!black] at (8.6,9.2) {validation};
+    \draw[dashed, gray] (3,0) -- (3,10);
+    \node[font=\scriptsize, gray, align=center] at (4.3,10.3)
+    {overfitting\\starts};
+  \end{tikzpicture}
+  \caption{Schematic loss curves when a large model is trained on a tiny
+    text. The gap between the curves is overfitting.}
+  \label{fig:loss}
+\end{figure}
+
+\begin{itemize}
+  \item The fix is not a smaller model: it is \textbf{much more data}.
+  \item Real pretraining uses billions to trillions of tokens.
+\end{itemize}
+
+\begin{stepbox}{Exercise 3 \quad How much data and compute?}
+  A common rule of thumb: training costs about $6 N D$ floating-point
+  operations (FLOPs), where $N$ is the number of parameters and $D$ the
+  number of training tokens.
+  \begin{enumerate}[label=(\alph*)]
+    \item GPT-3 has $N = 175 \times 10^9$ parameters and was trained on about
+          $D = 300 \times 10^9$ tokens. That is
+          $\sol[1.5cm]{6 \times 10^7}$ times more text than our $5\,000$-token
+          story.
+    \item Compute for GPT-3: $6 N D = \sol[5cm]{6 \times 1.75\times10^{11}
+              \times 3\times10^{11} \approx 3.2 \times 10^{23}}$ FLOPs.
+    \item One fast GPU does about $10^{14}$ FLOPs per second. On one GPU this
+          would take $\sol[2.5cm]{3.2 \times 10^{9}}$ seconds, or about
+          $\sol[1.2cm]{100}$ years.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{itemize}
+  \item In practice, thousands of GPUs train in parallel for weeks, at a cost
+        of millions of dollars.
+  \item This is why most people \emph{download} a pretrained model and
+        fine-tune it (Section 6.6).
+  \item \textbf{Scaling laws}: the loss falls smoothly and predictably as
+        parameters, data and compute grow together. This made ``build it
+        bigger'' a reliable plan (GPT-1: 0.1B, GPT-2: 1.5B, GPT-3: 175B
+        parameters).
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Decoding: Turning Probabilities into Text}
+
+\begin{itemize}
+  \item \textbf{Greedy} decoding (Section 6.4) always picks the most likely
+        token. It is predictable, but it often repeats itself.
+  \item \textbf{Sampling} picks a token at random according to the
+        probabilities. It gives variety, but sometimes picks a very unlikely,
+        silly token.
+  \item Two controls make sampling useful.
+\end{itemize}
+
+\paragraph{Temperature (recall Section 5.2).}
+\begin{itemize}
+  \item Divide the logits by $\tau$ before the softmax.
+  \item $\tau < 1$: sharper, closer to greedy. $\tau > 1$: flatter, more
+        random.
+\end{itemize}
+
+\paragraph{Top-$k$ sampling.}
+\begin{itemize}
+  \item Keep only the $k$ largest logits; set all others to $-\infty$.
+  \item Then apply the softmax (with temperature) and sample.
+  \item The long tail of unlikely tokens can never be picked.
+\end{itemize}
+
+\begin{stepbox}{Exercise 4 \quad Top-$k$ with temperature}
+  The logits for five candidate tokens are $(4.0,\ 3.0,\ 2.5,\ 1.0,\ 0.5)$.
+  \begin{enumerate}[label=(\alph*)]
+    \item Top-$3$: the logits become
+          $(4.0,\ 3.0,\ 2.5,\ \sol[1.2cm]{-\infty},\ \sol[1.2cm]{-\infty})$.
+    \item Exponentials of the three kept logits:
+          $(54.598,\ \sol[1.4cm]{20.086},\ \sol[1.4cm]{12.182})$.
+          Probabilities: $(\sol[1.2cm]{0.629},\ \sol[1.2cm]{0.231},\
+            \sol[1.2cm]{0.140},\ 0,\ 0)$.
+    \item Now also use temperature $\tau = 2$: the kept logits become
+          $(2.0,\ \sol[1cm]{1.5},\ \sol[1cm]{1.25})$, and the probabilities
+          $(\sol[1.2cm]{0.481},\ \sol[1.2cm]{0.292},\ \sol[1.2cm]{0.227})$.
+          The choice is $\sol[2.5cm]{\text{more random}}$, but still only
+          among the top three.
+    \item With $k = 1$, top-$k$ sampling is the same as
+          $\sol[2.5cm]{\text{greedy decoding}}$.
+  \end{enumerate}
+\end{stepbox}
+
+\begin{notebox}
+  \textbf{Try it.} \url{https://poloclub.github.io/transformer-explainer/}
+  \begin{itemize}
+    \item Use the same prompt with temperature $0.2$, $1$ and $2$, and with
+          top-$k = 1$ and $50$.
+    \item Watch how the bar chart of next-token probabilities changes, as in
+          Exercise 4.
+  \end{itemize}
+\end{notebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Saving, Loading and Pretrained Weights}
+
+\begin{itemize}
+  \item After training, save the weights to a file; load them later instead
+        of training again.
+  \item OpenAI released the weights of GPT-2 (124M up to 1.5B parameters).
+  \item Because our \texttt{GPTModel} has the same architecture, we can copy
+        these weights into it, layer by layer. Raschka's repository provides
+        a helper script for this.
+  \item With the real weights, our own code generates fluent English, without
+        any pretraining on our side.
+  \item A pretrained model is a \textbf{base model}: it continues text well,
+        but it does not follow instructions yet. Section 6.6 fixes this.
+\end{itemize}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{In Code}
+
+\begin{itemize}
+  \item A compact version of Raschka's Chapter 5. Find: the loss over all
+        positions, the training loop, and the two decoding controls.
+\end{itemize}
+
+\begin{codebox}
+import torch, torch.nn as nn
+
+def calc_loss_batch(x, y, model):                  # x, y: (B, T) token IDs
+    logits = model(x)                              # (B, T, V)
+    return nn.functional.cross_entropy(logits.flatten(0, 1), y.flatten())
+
+opt = torch.optim.AdamW(model.parameters(), lr=4e-4, weight_decay=0.1)
+for epoch in range(10):
+    model.train()
+    for x, y in train_loader:
+        opt.zero_grad()
+        loss = calc_loss_batch(x, y, model)
+        loss.backward()
+        opt.step()
+    # (evaluate the validation loss and print a sample here)
+
+@torch.no_grad()
+def generate(model, idx, max_new_tokens, temperature=1.0, top_k=None,
+             T_max=1024):
+    model.eval()
+    for _ in range(max_new_tokens):
+        logits = model(idx[:, -T_max:])[:, -1, :]       # last position only
+        if top_k is not None:                           # keep the top k
+            kth = torch.topk(logits, top_k).values[:, -1, None]
+            logits = logits.masked_fill(logits < kth, float("-inf"))
+        if temperature > 0:                             # sample
+            probs = torch.softmax(logits / temperature, dim=-1)
+            next_id = torch.multinomial(probs, num_samples=1)
+        else:                                           # greedy
+            next_id = logits.argmax(dim=-1, keepdim=True)
+        idx = torch.cat([idx, next_id], dim=1)
+    return idx
+
+torch.save(model.state_dict(), "gpt.pth")               # save
+model.load_state_dict(torch.load("gpt.pth"))            # load
+\end{codebox}
+
+% ══════════════════════════════════════════════════════════════════════════════
+\section{Summary}
+
+\begin{itemize}
+  \item Pretraining minimises the mean cross-entropy of the next token over
+        all positions. An untrained model starts at $\ln V \approx 10.8$.
+  \item \textbf{Perplexity} $= e^{L}$: the number of tokens the model is
+        effectively choosing between.
+  \item The training loop is the usual one, with AdamW. On a tiny text, a
+        large model memorises: the validation loss stops improving.
+  \item Real pretraining needs billions of tokens and around $6ND$ FLOPs,
+        which is why we usually start from released weights such as GPT-2's.
+  \item \textbf{Temperature} and \textbf{top-$k$} control how random the
+        generated text is.
+  \item The result is a base model. Section 6.6 fine-tunes it into a
+        classifier and an assistant.
+\end{itemize}
+
+\end{document}
