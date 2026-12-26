@@ -4,5 +4,5 @@ plugins:
 title: [AI Class 2569]
 description: [AI Class 2569]
 exclude:
-  - notes\T05_rnn_plan.md
-  - notes\T06_llm_plan.md
+  - notes/T05_rnn_plan.md
+  - notes/T06_llm_plan.md
