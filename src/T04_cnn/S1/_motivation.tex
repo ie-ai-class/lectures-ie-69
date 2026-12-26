@@ -514,20 +514,20 @@
 
 \begin{stepbox}{Exercise 6 \quad Slide the kernel}
   Compute $z_i = -x_i + 2x_{i+1} - x_{i+2}$ for $i = 1, \dots, 5$.
+  Each $z_i$ is written under $x_{i+1}$, the centre of its window
+  $(x_i, x_{i+1}, x_{i+2})$.
   \vspace{0.5cm}
   \begin{center}
     \renewcommand{\arraystretch}{1.4}
     \begin{tabular}{l*{7}{c}}
       \toprule
-      $i$       & 1                 & 2                 & 3                 & 4   & 5 & 6 & 7 \\
+      $i$       & 1   & 2                 & 3                 & 4                 & 5                 & 6                 & 7   \\
       \midrule
-      $x_{A,i}$ & 0                 & 0                 & 1                 & 0   & 0 & 0 & 0 \\
-      $z_{A,i}$ & $\sol[0.8cm]{-1}$ & $\sol[0.8cm]{2}$  & $\sol[0.8cm]{-1}$
-                & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{0}$  & ---               & ---             \\
+      $x_{A,i}$ & 0   & 0                 & 1                 & 0                 & 0                 & 0                 & 0   \\
+      $\bz_A$   & --- & $\sol[0.8cm]{-1}$ & $\sol[0.8cm]{2}$  & $\sol[0.8cm]{-1}$ & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{0}$  & --- \\
       \midrule
-      $x_{B,i}$ & 0                 & 0                 & 0                 & 0   & 1 & 0 & 0 \\
-      $z_{B,i}$ & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{-1}$
-                & $\sol[0.8cm]{2}$  & $\sol[0.8cm]{-1}$ & ---               & ---             \\
+      $x_{B,i}$ & 0   & 0                 & 0                 & 0                 & 1                 & 0                 & 0   \\
+      $\bz_B$   & --- & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{0}$  & $\sol[0.8cm]{-1}$ & $\sol[0.8cm]{2}$  & $\sol[0.8cm]{-1}$ & --- \\
       \bottomrule
     \end{tabular}
   \end{center}
@@ -566,21 +566,8 @@
         should not change at all when the cat moves.
   \item A function is \textbf{invariant} to $g$ if $f(g(\bx)) = f(\bx)$.
   \item Convolution alone is equivariant, not invariant.
-  \item One extra step makes it invariant.
-\end{itemize}
-
-\begin{stepbox}{Exercise 7 \quad From equivariant to invariant}
-  Summarise each feature map from Exercise 6 by its largest value:
-  \[
-    \max_i z_{A,i} = \sol[1cm]{2},
-    \qquad
-    \max_i z_{B,i} = \sol[1cm]{2}.
-  \]
-  The summary answers ``is there a bump?'' and gives the same answer for both
-  positions.
-\end{stepbox}
-
-\begin{itemize}
+  \item Summarising each feature map by its largest value makes it
+        invariant: in Exercise 6, $\max \bz_A = \max \bz_B = 2$.
   \item Taking a maximum over a region is called \textbf{pooling}
         (Section 4.3).
   \item The two steps divide the work:
@@ -654,29 +641,9 @@
   \label{fig:receptive}
 \end{figure}
 
-\begin{stepbox}{Exercise 8 \quad Growing receptive field}
-  Each layer uses a kernel of width $3$. Fill in the width of the receptive
-  field (measured on the input) of one unit in layer $L$.
-  \vspace{0.5cm}
-  \begin{center}
-    \renewcommand{\arraystretch}{1.4}
-    \begin{tabular}{l*{5}{c}}
-      \toprule
-      Layer $L$       & 1 & 2 & 3              & 10              & $L$                 \\
-      \midrule
-      Receptive field & 3 & 5 & $\sol[1cm]{7}$ & $\sol[1cm]{21}$ & $\sol[1.5cm]{2L+1}$ \\
-      \bottomrule
-    \end{tabular}
-  \end{center}
-  \vspace{0.5cm}
-  With kernels of width $k$, each layer adds $k-1$, so the receptive field is
-  $\sol[2.5cm]{1 + L(k-1)}$.
-  How many layers of width $3$ are needed before one unit sees a whole MNIST
-  row of $28$ pixels? \quad $\sol[3cm]{2L+1 \ge 28 \Rightarrow L = 14}$
-\end{stepbox}
-
 \begin{itemize}
-  \item Fourteen layers just to see one row is slow growth.
+  \item Each extra layer of kernel width $k$ widens the receptive field by
+        $k - 1$, so it grows slowly.
   \item Pooling and strides (Sections 4.2 and 4.3) make the receptive field
         grow much faster.
 \end{itemize}
