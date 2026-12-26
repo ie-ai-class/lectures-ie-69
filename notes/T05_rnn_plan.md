@@ -1,7 +1,3 @@
----
-nav_exclude: true
----
-
 # T05 RNN: Detailed Topic Plan
 
 Status: all five sessions written — S1 `S1/_motivation.tex`, S2 `S2/_vanilla_rnn.tex`, S3 `S3/_training.tex`, S4 `S4/_lstm_gru.tex`, S5 `S5/_to_llm.tex`. Next: compile and review each, then the open items below.
